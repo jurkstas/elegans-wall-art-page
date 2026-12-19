@@ -1,0 +1,31 @@
+{
+  "_about": "Single source of part values for the SPICE netlists, the fast model and the 3D board. Ohms, farads, volts.",
+  "supply": { "vcc": 5.0, "vmid": 2.5, "vled_neuron": 5.0, "vled_muscle": 9.0 },
+  "unit_synapse_ohm": 1000000,
+  "cell": {
+    "r_leak": 1000000, "r_in": 10000, "r_inv": 100000,
+    "r_diff": 100000, "r_glow": 4700000, "r_base": 1000
+  },
+  "kinds": {
+    "neuron": { "c_mem": 1e-7, "r_fb": 100000, "r_emitter": 270, "led": "blue", "leds_in_series": 1, "led_rail": "vled_neuron" },
+    "muscle": { "c_mem": 2.2e-6, "r_fb": 18000, "r_emitter": 120, "led": "red", "leds_in_series": 3, "led_rail": "vled_muscle" },
+    "pharynx": { "c_mem": 2.2e-7, "r_fb": 33000, "r_emitter": 120, "led": "red", "leds_in_series": 3, "led_rail": "vled_muscle" },
+    "slow": { "c_mem": 1e-5, "r_fb": 33000, "r_emitter": 270, "led": "blue", "leds_in_series": 1, "led_rail": "vled_neuron" }
+  },
+  "tempo": {
+    "_about": "Two extra capacitors per body muscle, each behind a transistor. c_mem of a muscle is c_always + c_fast. Control voltage is a slow node's output above rest.",
+    "c_fast": 8.2e-7, "c_slow": 3.9e-6, "g_on_units": 100, "v_full": 0.6
+  },
+  "opamp": {
+    "_about": "Own behavioural model of a generic 1 MHz rail-to-rail quad op-amp (MCP6004 class). Typical figures, to be checked against the datasheet before hardware.",
+    "gbw_hz": 1e6, "slew_v_per_s": 6e5, "a0": 1e5, "r_out": 100, "rail_margin": 0.02
+  },
+  "slice": {
+    "_about": "Test circuit: touch pad -> neuron -> muscle. Weights in unit synapses.",
+    "pad_on_v": 3.6, "w_pad": 4, "w_neuron_to_muscle": 5
+  },
+  "limits": {
+    "_about": "Pass limits for fast model against SPICE, set before the first comparison. Fractions of the SPICE signal's range.",
+    "rms": 0.02, "max": 0.05
+  }
+}
