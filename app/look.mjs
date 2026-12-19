@@ -1,16 +1,7 @@
-// Neutral test page: one display design per visitor, three open questions, answers sent back by the visitor.
+// Neutral test page: three open questions, answers sent back by the visitor.
 import "./worm-view.mjs";
 const $ = (id) => document.getElementById(id), worm = window.worm;
 const QUESTIONS = ["Watch for a moment. What do you see?", "Press the button a few times and keep watching. What happens?", "There are different kinds of lights. What do you think they stand for?"];
-
-// ?design=a or ?design=b fixes the design. Otherwise it is random, and stays the same if the page is reloaded.
-let design = new URLSearchParams(location.search).get("design")?.toUpperCase();
-if (design !== "A" && design !== "B") {
-  try { design = localStorage.getItem("look-design"); } catch { design = null; }
-  if (design !== "A" && design !== "B") design = Math.random() < 0.5 ? "A" : "B";
-  try { localStorage.setItem("look-design", design); } catch { /* private mode: no memory, still works */ }
-}
-worm.setMode(design);
 
 const answers = []; let presses = 0, timer;
 function show(focus) {
@@ -23,7 +14,7 @@ addEventListener("pointerup", () => { if ($("tap").classList.contains("on")) wor
 $("ask").addEventListener("submit", (e) => {
   e.preventDefault(); answers.push($("answer").value.trim() || "(no answer)");
   if (answers.length < QUESTIONS.length) { show(true); return; }
-  $("result").value = `Version ${design === "A" ? 1 : 2}, button presses: ${presses}\n\n` + QUESTIONS.map((q, i) => `${q}\n${answers[i]}`).join("\n\n");
+  $("result").value = `Button presses: ${presses}\n\n` + QUESTIONS.map((q, i) => `${q}\n${answers[i]}`).join("\n\n");
   $("ask").hidden = true; $("done").hidden = false; $("thanks").focus();
 });
 const canShare = !!navigator.share && matchMedia("(pointer: coarse)").matches; if (canShare) $("send").textContent = "Send answers";

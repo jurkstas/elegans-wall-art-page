@@ -1,14 +1,13 @@
 // Front-panel layout in millimetres, generated from the cell table. x: head (left) to tail, y: up, origin at panel centre.
 export const PANEL = {
   w: 640, top: 366, bottom: -688,
-  // LED fields with the undulating worm. A: shape only, above the anatomy. B: cells and muscles inside the moving shape.
-  fieldA: { x0: -300, x1: 300, y: 288, h: 132, pitch: 4, half: 13, swing: 46 },
-  fieldB: { x0: -300, x1: 300, y: 236, h: 236, pitch: 4, half: 33, swing: 76 },
+  // Crawling display: a single-colour LED matrix above the anatomy. Shape only, no cells or muscles in it.
+  matrix: { x0: -300, x1: 300, y: 288, h: 132, pitch: 4, half: 13, swing: 46 },
   anatomy: { x0: -300, x1: 300, y: 150, half: 27 },   // body centre line and half height at the thickest point
   muscleRows: { DL: 197, DR: 189, VL: 111, VR: 103 }, // y of the four rows of muscle bars
   chips: { y: 88, rows: 5, dy: 10, dx: 6.3 },
   grid: { x0: -300, top: 30, pitch: 1.27 },
-  pads: { food: { x: -290, label: "FOOD" }, light: { x: -235, label: "LIGHT" }, front: { x: -140, label: "TOUCH FRONT" }, tail: { x: 235, label: "TOUCH TAIL" } }, padY: { A: 210, B: 106 }, padR: 6,
+  pads: { food: { x: -290, label: "FOOD" }, light: { x: -235, label: "LIGHT" }, front: { x: -140, label: "TOUCH FRONT" }, tail: { x: 235, label: "TOUCH TAIL" } }, padY: 210, padR: 6,
 };
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // body half height along 0 (nose) .. 1 (tail tip), as a share of the maximum: blunt head, long pointed tail

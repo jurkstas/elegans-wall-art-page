@@ -62,44 +62,35 @@ function start(cells, links, params, cal, T) {
   // Lights. Colours above 1 spill over as glow.
   const lamp = () => new THREE.MeshBasicMaterial({ color: "#ffffff" });
   const paint = (m, i, c, b, idle = 0.05) => { const k = idle + b; m.instanceColor.array[3 * i] = c.r * k + 0.004; m.instanceColor.array[3 * i + 1] = c.g * k + 0.004; m.instanceColor.array[3 * i + 2] = c.b * k + 0.004; };
-  const colour = cells.map((c) => new THREE.Color(ROLE[roleOf(c)])), A = new THREE.Group(), B = new THREE.Group(); scene.add(A, B);
+  const colour = cells.map((c) => new THREE.Color(ROLE[roleOf(c)]));
   const round = cells.map((c, i) => i).filter((i) => !pos.get(cells[i].cell).w), bars = cells.map((c, i) => i).filter((i) => pos.get(cells[i].cell).w);
   const white = (m) => { m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m.count * 3), 3); return m; };
-  const dots = white(many(round, new THREE.CylinderGeometry(1, 1, 0.8, 20), lamp(), (i, d) => { const p = pos.get(cells[i].cell); d.position.set(p.x, p.y, 0.5); d.rotation.x = Math.PI / 2; d.scale.set(p.r, 1, p.r); }, A));
-  const strips = white(many(bars, unit, lamp(), (i, d) => { const p = pos.get(cells[i].cell); d.position.set(p.x, p.y, 0.8); d.scale.set(p.w, p.h, 1.4); }, A));
-  { const a = PANEL.anatomy, up = [], down = []; for (let i = 0; i <= 160; i++) { const u = i / 160, x = a.x0 + u * (a.x1 - a.x0), h = a.half * outline(u) + 1.5; up.push(new THREE.Vector3(x, a.y + h, 0.1)); down.unshift(new THREE.Vector3(x, a.y - h, 0.1)); } A.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([...up, ...down]), new THREE.LineBasicMaterial({ color: "#6b5730" }))); }
+  const dots = white(many(round, new THREE.CylinderGeometry(1, 1, 0.8, 20), lamp(), (i, d) => { const p = pos.get(cells[i].cell); d.position.set(p.x, p.y, 0.5); d.rotation.x = Math.PI / 2; d.scale.set(p.r, 1, p.r); }));
+  const strips = white(many(bars, unit, lamp(), (i, d) => { const p = pos.get(cells[i].cell); d.position.set(p.x, p.y, 0.8); d.scale.set(p.w, p.h, 1.4); }));
+  { const a = PANEL.anatomy, up = [], down = []; for (let i = 0; i <= 160; i++) { const u = i / 160, x = a.x0 + u * (a.x1 - a.x0), h = a.half * outline(u) + 1.5; up.push(new THREE.Vector3(x, a.y + h, 0.1)); down.unshift(new THREE.Vector3(x, a.y - h, 0.1)); } scene.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([...up, ...down]), new THREE.LineBasicMaterial({ color: "#6b5730" }))); }
 
-  function field(F, parent) {
-    const list = [], nx = Math.round((F.x1 - F.x0) / F.pitch), ny = Math.round(F.h / F.pitch); for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) list.push({ u: (i + 0.5) / nx, i, x: F.x0 + (i + 0.5) * F.pitch, y: F.y - F.h / 2 + (j + 0.5) * F.pitch });
-    return { F, nx, list, line: new Float64Array(nx), mesh: white(many(list, new THREE.CylinderGeometry(1.15, 1.15, 0.7, 10), lamp(), (p, d) => { d.position.set(p.x, p.y, 0.4); d.rotation.x = Math.PI / 2; }, parent)) };
-  }
-  const fa = field(PANEL.fieldA, A), fb = field(PANEL.fieldB, B), warm = new THREE.Color("#ffd9a0");
-  // View B: which cell shows at a place inside the body. s: -1 belly .. 1 back
-  const inside = (() => {
-    const a = PANEL.anatomy, NU = fb.nx, NS = 17, map = new Int16Array(NU * NS), free = cells.map((c, i) => ({ i, c, p: pos.get(c.cell) })).filter((x) => x.c.kind === "neuron" || /pharynx_muscle/.test(x.c.kind));
-    for (let k = 0; k < NU; k++) for (let q = 0; q < NS; q++) { const u = (k + 0.5) / NU, x = a.x0 + u * (a.x1 - a.x0), y = a.y + ((q / (NS - 1)) * 2 - 1) * a.half * outline(u) * 0.95; let best = -1, d = 150; for (const f of free) { const e = (f.p.x - x) ** 2 + (f.p.y - y) ** 2; if (e < d) { d = e; best = f.i; } } map[k * NS + q] = best; }
-    return (k, s) => map[k * NS + Math.round(((s + 1) / 2) * (NS - 1))];
-  })();
+  // Crawling display: single colour. Each column has one centre-line signal, and a light's brightness depends only on its distance from it.
+  const F = PANEL.matrix, warm = new THREE.Color("#ffd9a0"), nx = Math.round((F.x1 - F.x0) / F.pitch), ny = Math.round(F.h / F.pitch), line = new Float64Array(nx), matrix = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) matrix.push({ i, half: F.half * outline((i + 0.5) / nx), x: F.x0 + (i + 0.5) * F.pitch, y: F.y - F.h / 2 + (j + 0.5) * F.pitch });
+  const matrixLights = white(many(matrix, new THREE.CylinderGeometry(1.15, 1.15, 0.7, 10), lamp(), (p, d) => { d.position.set(p.x, p.y, 0.4); d.rotation.x = Math.PI / 2; }));
 
   // Touch pads
   const pads = {}; for (const [name, p] of Object.entries(PANEL.pads)) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(PANEL.padR, PANEL.padR, 0.5, 48), gold.clone()); m.rotation.x = Math.PI / 2; m.name = name;
     const c = document.createElement("canvas"); c.width = 512; c.height = 64; const x = c.getContext("2d"); x.fillStyle = "#d9d6cc"; x.font = "600 40px system-ui, sans-serif"; x.textBaseline = "middle"; x.fillText(p.label, 4, 34);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const label = new THREE.Mesh(new THREE.PlaneGeometry(64, 8), new THREE.MeshBasicMaterial({ map: t, transparent: true })); pads[name] = { m, label, p }; m.visible = label.visible = !BARE; scene.add(m, label);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const label = new THREE.Mesh(new THREE.PlaneGeometry(64, 8), new THREE.MeshBasicMaterial({ map: t, transparent: true })); pads[name] = { m, label, p }; m.visible = label.visible = !BARE; m.position.set(p.x, PANEL.padY, 0.3); label.position.set(p.x + PANEL.padR + 35, PANEL.padY, 0.2); scene.add(m, label);
   }
 
-  let mode, framing = "worm";
+  let framing = "worm";
   function frame() {
     const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
     const [lo, hi] = framing === "worm" ? [84, PANEL.top] : [PANEL.bottom, PANEL.top], t = Math.tan((camera.fov * Math.PI) / 360), dist = Math.max((PANEL.w * 1.04) / (2 * t * camera.aspect), ((hi - lo) * 1.06) / (2 * t));
     controls.target.set(0, (lo + hi) / 2, 0); camera.position.set(0, (lo + hi) / 2 - dist * 0.12, dist); controls.update();
   }
   const press = (attr, v) => document.querySelectorAll(`[data-${attr}]`).forEach((b) => b.setAttribute("aria-pressed", b.dataset[attr] === v));
-  function setMode(m) { mode = m; A.visible = m === "A"; B.visible = m === "B"; for (const { m: pad, label, p } of Object.values(pads)) { pad.position.set(p.x, PANEL.padY[m], 0.3); label.position.set(p.x + PANEL.padR + 35, PANEL.padY[m], 0.2); } press("mode", m); }
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })); composer.addPass(new RenderPass(scene, camera)); composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.5, 1.0)); composer.addPass(new OutputPass());
-  setMode("A"); press("frame", framing); new ResizeObserver(frame).observe(view); frame();
-  document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
+  press("frame", framing); new ResizeObserver(frame).observe(view); frame();
   document.querySelectorAll("[data-frame]").forEach((b) => (b.onclick = () => { framing = b.dataset.frame; press("frame", framing); frame(); }));
 
   const held = {}, touch = (name, on) => { held[name] = on ? 1 : 0; const b = $(`[data-pad=${name}]`); b?.classList.toggle("on", !!on); pads[name].m.material.emissive.set(on ? "#6b4a10" : "#000000"); };
@@ -114,19 +105,10 @@ function start(cells, links, params, cal, T) {
   const bend = new Float64Array(24), bright = new Float64Array(n);
   function light() {
     const led = sim.leds(); for (let i = 0; i < n; i++) bright[i] = led[i] / peak[i]; sim.bend(bend);
-    if (mode === "A") {
-      round.forEach((i, k) => paint(dots, k, colour[i], 4.5 * bright[i], 0.07)); bars.forEach((i, k) => paint(strips, k, colour[i], 2.6 * bright[i], 0.05)); dots.instanceColor.needsUpdate = strips.instanceColor.needsUpdate = true;
-    }
-    const f = mode === "A" ? fa : fb, F = f.F, M = sim.worm.muscle; for (let k = 0; k < f.nx; k++) f.line[k] = F.y + F.swing * bodyLine(bend, (k + 0.5) / f.nx);
-    const side = (q, u) => { const p = u * 24 - 0.5, i = Math.max(0, Math.min(23, Math.floor(p))), j = Math.min(23, i + 1), w = Math.max(0, Math.min(1, p - i)), v = (r) => { const l = M.get(q + "L" + (r + 1)), rr = M.get(q + "R" + (r + 1)); return l === undefined ? bright[rr] : rr === undefined ? bright[l] : (bright[l] + bright[rr]) / 2; }; return v(i) * (1 - w) + v(j) * w; };
-    f.list.forEach((p, k) => {
-      const hw = F.half * outline(p.u), dy = p.y - f.line[p.i], cover = Math.max(0, Math.min(1, (hw - Math.abs(dy)) / F.pitch + 0.5));
-      if (mode === "A") { paint(f.mesh, k, warm, 1.5 * cover, 0.012); return; }
-      if (cover === 0) { paint(f.mesh, k, warm, 0, 0.012); return; }
-      const s = Math.max(-1, Math.min(1, dy / hw));
-      if (Math.abs(s) > 0.62) paint(f.mesh, k, colour[M.get("DL1")], cover * (0.22 + 2.6 * side(s > 0 ? "D" : "V", p.u)), 0.012);
-      else { const i = inside(p.i, s / 0.62); i < 0 ? paint(f.mesh, k, warm, 0.1 * cover, 0.012) : paint(f.mesh, k, colour[i], cover * (0.12 + 3.5 * bright[i]), 0.012); }
-    }); f.mesh.instanceColor.needsUpdate = true;
+    round.forEach((i, k) => paint(dots, k, colour[i], 4.5 * bright[i], 0.07)); bars.forEach((i, k) => paint(strips, k, colour[i], 2.6 * bright[i], 0.05));
+    for (let k = 0; k < nx; k++) line[k] = F.y + F.swing * bodyLine(bend, (k + 0.5) / nx);
+    matrix.forEach((p, k) => paint(matrixLights, k, warm, 1.5 * Math.max(0, Math.min(1, (p.half - Math.abs(p.y - line[p.i])) / F.pitch + 0.5)), 0.012));
+    for (const m of [dots, strips, matrixLights]) m.instanceColor.needsUpdate = true;
   }
   let last = performance.now(), load = 0, slow = 16;
   renderer.setAnimationLoop((now) => {
@@ -137,5 +119,5 @@ function start(cells, links, params, cal, T) {
   });
   // For testing: jump ahead without waiting
   $("#loading")?.remove();
-  window.worm = { sim, setMode, touch, speed: () => ({ load, frame: slow, DT, ratio: renderer.getPixelRatio() }), skip(s, p = held) { sim.press = p; for (let i = 0; i < s / DT; i++) sim.step(DT); light(); composer.render(); return Array.from(sim.bend(), (x) => +x.toFixed(2)); } };
+  window.worm = { sim, touch, speed: () => ({ load, frame: slow, DT, ratio: renderer.getPixelRatio() }), skip(s, p = held) { sim.press = p; for (let i = 0; i < s / DT; i++) sim.step(DT); light(); composer.render(); return Array.from(sim.bend(), (x) => +x.toFixed(2)); } };
 }
