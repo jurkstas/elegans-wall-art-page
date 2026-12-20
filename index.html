@@ -45,18 +45,21 @@
     <button class="pad" data-pad="light">Light</button><button class="pad" data-pad="food" data-toggle>Food</button>
   </div>
   <div class="set" aria-label="Camera"><button data-frame="worm">Worm</button><button data-frame="all">Whole piece</button></div>
+  <button data-ground aria-pressed="true">Moving ground</button>
   <button id="about-open">About</button>
   <ul><li style="--c:var(--sensory)">Senses</li><li style="--c:var(--inter)">Decides</li><li style="--c:var(--motor)">Moves</li><li style="--c:var(--muscle)">Muscle</li></ul>
 </div>
 <dialog id="about" aria-labelledby="about-title">
   <h1 id="about-title" tabindex="-1" autofocus>A worm made of analog circuits</h1>
-  <p><i>Caenorhabditis elegans</i> is a worm about 1 mm long. Its nervous system of 302 neurons has been mapped connection by connection. This is a simulation of an electronic art piece that rebuilds that map from op-amps, resistors and capacitors, with no computer inside. It is a design in progress. Nothing has been built yet.</p>
+  <p><i>Caenorhabditis elegans</i> is a worm about 1 mm long. Its nervous system of 302 neurons has been mapped connection by connection. This is a simulation of an electronic art piece that rebuilds that map from op-amps, resistors and capacitors. The worm itself runs without a computer. A small microcontroller only reads its muscle voltages and draws the crawling worm on the screen. It is a design in progress. Nothing has been built yet.</p>
   <p>You are watching the circuit model run live, not a recorded animation. Touch the front, touch the tail, shine light or give food, and the circuit responds.</p>
   <h2>What is measured and what is ours</h2>
   <ul>
     <li>The 6,312 connections between 473 cells are measured. Their strengths are tuned by us.</li>
-    <li>We added 432 links, mostly so that the worm feels its own bending. It does not crawl without them, and it does not crawl without the measured wiring either.</li>
-    <li>For 955 connections we chose whether they excite or inhibit. In 20 of those we went against the published prediction.</li>
+    <li>We added 551 links, mostly so that the worm feels its own bending. It does not crawl without them, and it does not crawl without the measured wiring either.</li>
+    <li>For 987 connections we chose whether they excite or inhibit. In 20 of those we went against the published prediction.</li>
+    <li>One neuron pair (AIB) has a larger capacitor, so that the deep turn comes only after a long reversal. Its size, and the strengths of many links, are our choice.</li>
+    <li>The dots sliding past under the moving worm are its ground. Where it goes and how it turns are worked out from how the body pushes against the ground, with friction and bend depth taken from <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3379020">worms measured on agar</a>.</li>
     <li>It shows that this circuit can behave like a worm, not that a real worm works this way.</li>
   </ul>
   <h2>Data and software</h2>

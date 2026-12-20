@@ -7,7 +7,8 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { buildWorm, WormSim, defaults, parseCsv } from "../sim/worm.mjs";
-import { PANEL, layout, outline, wiring, bodyLine } from "./layout.mjs";
+import { Body, PLATES } from "../sim/body.mjs";
+import { PANEL, layout, outline, wiring, bodyCurve, crawler, follower } from "./layout.mjs";
 
 const $ = (s) => document.querySelector(s);
 const BARE = document.body.dataset.page === "look"; // the neutral test page: no pads, labels or camera control
@@ -17,13 +18,15 @@ const roleOf = (c) => (c.kind === "neuron" ? (ROLE[c.role] ? c.role : "other") :
 
 try {
   const [cells, links, params, cal, tuning] = await Promise.all([get("../data/cells.csv", "text"), get("../data/connections.csv", "text"), get("../sim/params.json", "json"), get("../sim/out/calibration.json", "json"), get("../sim/tuning.json", "json")]);
-  start(parseCsv(cells), parseCsv(links), params, cal, { ...defaults(), ...tuning });
+  // On this computer only: saved versions, the best candidate of a running search, and a panel with the numbers behind them (panel.mjs).
+  const extra = ["localhost", "127.0.0.1"].includes(location.hostname) && !BARE ? await (await import(new URL("./panel.mjs", import.meta.url))).choose(tuning) : null;
+  start(parseCsv(cells), parseCsv(links), params, cal, { ...defaults(), ...(extra?.tuning ?? tuning) }, extra?.plate); extra?.show(window.worm);
 } catch (e) { $("#error").textContent = e.message; throw e; }
 
-function start(cells, links, params, cal, T) {
-  const worm = buildWorm(cells, links, T), sim = new WormSim(worm, params, cal, { seed: 1 + (Date.now() % 1e6) }), pos = layout(cells), wires = wiring(worm, pos);
+function start(cells, links, params, cal, T, plate) {
+  const worm = buildWorm(cells, links, T), seed = 1 + (Date.now() % 1e6), sim = new WormSim(worm, params, cal, { seed, plate: plate ? { body: new Body(PLATES[plate[0]]), pull: plate[1], bend: PANEL.crawl.bend, limit: PANEL.crawl.limit } : null }), pos = layout(cells), wires = wiring(worm, pos);
   const peak = worm.nodes.map((x) => Math.max(...cal.kinds[x.kind].led.y));
-  let DT = 1e-3; for (let i = 0; i < 2500; i++) sim.step(2e-3); // let the wave settle before the first picture
+  let DT = 2e-3; for (let i = 0; i < 2500; i++) sim.step(2e-3); // let the wave settle before the first picture
 
   const view = $("#view"), renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.toneMapping = THREE.ACESFilmicToneMapping; view.prepend(renderer.domElement);
   const scene = new THREE.Scene(); scene.background = new THREE.Color("#08090b");
@@ -69,10 +72,23 @@ function start(cells, links, params, cal, T) {
   const strips = white(many(bars, unit, lamp(), (i, d) => { const p = pos.get(cells[i].cell); d.position.set(p.x, p.y, 0.8); d.scale.set(p.w, p.h, 1.4); }));
   { const a = PANEL.anatomy, up = [], down = []; for (let i = 0; i <= 160; i++) { const u = i / 160, x = a.x0 + u * (a.x1 - a.x0), h = a.half * outline(u) + 1.5; up.push(new THREE.Vector3(x, a.y + h, 0.1)); down.unshift(new THREE.Vector3(x, a.y - h, 0.1)); } scene.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([...up, ...down]), new THREE.LineBasicMaterial({ color: "#6b5730" }))); }
 
-  // Crawling display: single colour. Each column has one centre-line signal, and a light's brightness depends only on its distance from it.
-  const F = PANEL.matrix, warm = new THREE.Color("#ffd9a0"), nx = Math.round((F.x1 - F.x0) / F.pitch), ny = Math.round(F.h / F.pitch), line = new Float64Array(nx), matrix = [];
-  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) matrix.push({ i, half: F.half * outline((i + 0.5) / nx), x: F.x0 + (i + 0.5) * F.pitch, y: F.y - F.h / 2 + (j + 0.5) * F.pitch });
-  const matrixLights = white(many(matrix, new THREE.CylinderGeometry(1.15, 1.15, 0.7, 10), lamp(), (p, d) => { d.position.set(p.x, p.y, 0.4); d.rotation.x = Math.PI / 2; }));
+  // Crawling display: a screen. The view glides along with the worm; the ground, a staggered lattice of dim dots, slides past under it.
+  const S = PANEL.screen, F = PANEL.crawl, G = PANEL.ground, body = bodyCurve(), path = crawler(), eye = follower(), picture = document.createElement("canvas"); let since = 0;
+  picture.width = S.w; picture.height = S.h; const pen = picture.getContext("2d"), glass = new THREE.CanvasTexture(picture); glass.colorSpace = THREE.SRGBColorSpace; glass.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(S.w * S.mm + 2 * S.frame, S.h * S.mm + 2 * S.frame, 4), std({ color: "#1b1d20", roughness: 0.6 })); bezel.position.set(S.x, S.y, 2);
+  const shown = new THREE.Mesh(new THREE.PlaneGeometry(S.w * S.mm, S.h * S.mm), new THREE.MeshBasicMaterial({ map: glass, toneMapped: false })); shown.position.set(S.x, S.y, 4.05); scene.add(bezel, shown);
+  function draw() {
+    const c = Math.cos(path.heading), q = Math.sin(path.heading), w = S.w / 2, h = S.h / 2, wx = path.x - eye.x, wy = path.y - eye.y, disc = (x, y, R) => { pen.moveTo(w + x + R, h - y); pen.arc(w + x, h - y, R, 0, 2 * Math.PI); };
+    const blob = (colour, more) => { pen.fillStyle = colour; pen.beginPath(); for (let k = 0; k <= body.N; k++) disc(wx + c * body.x[k] - q * body.y[k], wy + q * body.x[k] + c * body.y[k], F.half * outline(Math.min(0.999, Math.max(0.001, k / body.N))) + more); pen.fill(); };
+    pen.fillStyle = "#0b0a08"; pen.fillRect(0, 0, S.w, S.h);
+    if (ground) { // dots fixed in the world, seen from the moving worm
+      const rise = G.spacing / 2; pen.fillStyle = "#6e5c40"; pen.beginPath();
+      for (let b = Math.floor((eye.y - h) / rise); b * rise <= eye.y + h + rise; b++) for (let a = Math.floor((eye.x - w) / G.spacing) - 1; a * G.spacing <= eye.x + w + G.spacing; a++) disc((a + (b & 1) / 2) * G.spacing - eye.x, b * rise - eye.y, G.dot);
+      pen.fill(); blob("#0b0a08", G.clear);
+    }
+    blob("#ffdca6", 0); glass.needsUpdate = true;
+  }
+  let ground = new URLSearchParams(location.search).get("ground") !== "off";
 
   // Touch pads
   const pads = {}; for (const [name, p] of Object.entries(PANEL.pads)) {
@@ -93,6 +109,9 @@ function start(cells, links, params, cal, T) {
   press("frame", framing); new ResizeObserver(frame).observe(view); frame();
   document.querySelectorAll("[data-frame]").forEach((b) => (b.onclick = () => { framing = b.dataset.frame; press("frame", framing); frame(); }));
 
+  const setGround = (on) => { ground = on; $("[data-ground]")?.setAttribute("aria-pressed", on); }; setGround(ground);
+  $("[data-ground]")?.addEventListener("click", () => setGround(!ground));
+
   const held = {}, touch = (name, on) => { held[name] = on ? 1 : 0; const b = $(`[data-pad=${name}]`); b?.classList.toggle("on", !!on); pads[name].m.material.emissive.set(on ? "#6b4a10" : "#000000"); };
   const down = (name) => touch(name, $(`[data-pad=${name}]`).dataset.toggle === undefined ? 1 : !held[name]);
   document.querySelectorAll("[data-pad]").forEach((b) => { b.addEventListener("pointerdown", () => down(b.dataset.pad)); b.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); down(b.dataset.pad); } }); b.addEventListener("keyup", release); });
@@ -106,18 +125,19 @@ function start(cells, links, params, cal, T) {
   function light() {
     const led = sim.leds(); for (let i = 0; i < n; i++) bright[i] = led[i] / peak[i]; sim.bend(bend);
     round.forEach((i, k) => paint(dots, k, colour[i], 4.5 * bright[i], 0.07)); bars.forEach((i, k) => paint(strips, k, colour[i], 2.6 * bright[i], 0.05));
-    for (let k = 0; k < nx; k++) line[k] = F.y + F.swing * bodyLine(bend, (k + 0.5) / nx);
-    matrix.forEach((p, k) => paint(matrixLights, k, warm, 1.5 * Math.max(0, Math.min(1, (p.half - Math.abs(p.y - line[p.i])) / F.pitch + 0.5)), 0.012));
-    for (const m of [dots, strips, matrixLights]) m.instanceColor.needsUpdate = true;
+    body.update(bend); draw();
+    for (const m of [dots, strips]) m.instanceColor.needsUpdate = true;
   }
+  let hear = null, beat = 0;
+  const advance = (steps) => { for (let i = 0; i < steps; i++) { sim.step(DT); if ((since += DT) > 0.0099) { eye.follow(path.move(body.update(sim.bend(bend)), since), since); since = 0; if (hear && ++beat % 4 === 0) hear(sim); } } };
   let last = performance.now(), load = 0, slow = 16;
   renderer.setAnimationLoop((now) => {
-    sim.press = held; const gap = now - last, steps = Math.round(Math.min(gap / 1000, 0.1) / DT), t0 = performance.now(); last = now; for (let i = 0; i < steps; i++) sim.step(DT);
+    sim.press = held; const gap = now - last, steps = Math.round(Math.min(gap / 1000, 0.1) / DT), t0 = performance.now(); last = now; advance(steps);
     // Slow device: take coarser steps (the behaviour tests also pass at 2 ms) and draw fewer pixels
-    if (steps > 4 && gap < 500) { load += ((performance.now() - t0) / (steps * DT * 1000) - load) * 0.03; slow += (gap - slow) * 0.03; if (load > 0.35) DT = 2e-3; if (slow > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); composer.setPixelRatio(1); frame(); slow = 16; } }
+    if (steps > 4 && gap < 500) { load += ((performance.now() - t0) / (steps * DT * 1000) - load) * 0.03; slow += (gap - slow) * 0.03; if (load > 0.35) DT = 4e-3; if (slow > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); composer.setPixelRatio(1); frame(); slow = 16; } }
     light(); controls.update(); fade(); composer.render();
   });
   // For testing: jump ahead without waiting
   $("#loading")?.remove();
-  window.worm = { sim, touch, speed: () => ({ load, frame: slow, DT, ratio: renderer.getPixelRatio() }), skip(s, p = held) { sim.press = p; for (let i = 0; i < s / DT; i++) sim.step(DT); light(); composer.render(); return Array.from(sim.bend(), (x) => +x.toFixed(2)); } };
+  window.worm = { sim, worm, T, seed, listen: (f) => (hear = f), path, dt: () => DT, touch, setGround, eye, speed: () => ({ load, frame: slow, DT, ratio: renderer.getPixelRatio() }), skip(s, p = held) { sim.press = p; advance(Math.round(s / DT)); light(); composer.render(); return Array.from(sim.bend(), (x) => +x.toFixed(2)); } };
 }

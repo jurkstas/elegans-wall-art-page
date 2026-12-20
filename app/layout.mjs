@@ -1,8 +1,18 @@
 // Front-panel layout in millimetres, generated from the cell table. x: head (left) to tail, y: up, origin at panel centre.
 export const PANEL = {
-  w: 640, top: 366, bottom: -688,
-  // Crawling display: a single-colour LED matrix above the anatomy. Shape only, no cells or muscles in it.
-  matrix: { x0: -300, x1: 300, y: 288, h: 132, pitch: 4, half: 13, swing: 46 },
+  w: 640, top: 404, bottom: -688,
+  // Crawling display: a 640 x 480 pixel screen above the anatomy, drawn by a microcontroller from the muscle voltages.
+  // x, y: centre on the panel in mm. mm: size of one pixel, here a 10.4 inch screen.
+  screen: { x: 0, y: 312, w: 640, h: 480, mm: 0.33, frame: 6 },
+  // The worm on it, in pixels. length, half: body length and half thickness, about 1:16 as in a real adult (roughly 1 mm by 65 to 80 um); short enough to fit the screen in every direction.
+  // bend: how strongly the muscle signals curve the body, set so that its bends match 12 recorded worms (sim/lifelike.mjs).
+  // limit: softly caps very strong bends, so that a reversal does not fold the body up.
+  crawl: { length: 440, half: 14, bend: 11, limit: 3 },
+  // Dim dots sliding past under the worm, in pixels. dot: radius. clear: gap around the worm. grip: how many times harder the body slides sideways than lengthwise. 80: recorded worms
+  // then travel as far as they really did (sim/run_slip.mjs); on agar a worm lies in its own groove.
+  ground: { spacing: 64, dot: 3, clear: 9, grip: 80 },
+  // How the view follows the worm. rate: lower is smoother (per second). reach: distance from the middle, in pixels, at which it follows twice as quickly.
+  follow: { rate: 0.4, reach: 45 },
   anatomy: { x0: -300, x1: 300, y: 150, half: 27 },   // body centre line and half height at the thickest point
   muscleRows: { DL: 197, DR: 189, VL: 111, VR: 103 }, // y of the four rows of muscle bars
   chips: { y: 88, rows: 5, dy: 10, dx: 6.3 },
@@ -75,10 +85,57 @@ export function wiring(worm, pos) {
   return { synapses, gaps, added, rows: rows.length, bottom, left: G.x0, right: G.x0 + (n - 1) * G.pitch };
 }
 
-// Where the body's centre line is, from the 24 bend signals. For a travelling wave the sideways position is the
-// bend upside down, so each column needs only its own muscles' signals and a resistor divider between neighbours.
-export function bodyLine(bend, u) { // u: 0 nose .. 1 tail; returns about -1..1
-  const at = (r) => { const b = (k) => bend[Math.max(0, Math.min(23, k))]; return (b(r - 1) + 2 * b(r) + b(r + 1)) / 4; };
-  const p = u * 24 - 0.5, i = Math.floor(p), f = p - i, s = f * f * (3 - 2 * f);
-  return -Math.tanh((at(i) * (1 - s) + at(i + 1) * s) * 1.1);
+// The crawling worm's centre line: a curve of fixed length. Each bend turns everything beyond it, so the direction at a place is
+// the sum of the bends before it, and the position is the sum of all the short steps in those directions. Deeper bends therefore
+// bring nose and tail closer together instead of stretching the body. The result is centred and levelled.
+export function bodyCurve(N = 150) {
+  const F = PANEL.crawl, ds = F.length / N, x = new Float64Array(N + 1), y = new Float64Array(N + 1), turn = new Float64Array(N), B = { N, ds, x, y, turn, update };
+  const soft = (b) => b / (1 + (b / F.limit) ** 4) ** 0.25;
+  function update(bend) {
+    let a = 0, mx = 0, my = 0, level = 0, total = 0;
+    for (let k = 0; k < N; k++) { // direction along the body: bends added up, each a blend of the two nearest muscle rows
+      const u = (k + 0.5) / N, p = clamp(u * 24 - 0.5, 0, 23), i = Math.min(22, Math.floor(p)), step = (F.bend * lerp(soft(bend[i]), soft(bend[i + 1]), p - i)) / N;
+      turn[k] = a + step / 2; a += step; level += u * (1 - u) * turn[k]; total += u * (1 - u);
+    }
+    x[0] = y[0] = 0; level /= total; // level: average direction, the middle of the body counting most
+    for (let k = 0; k < N; k++) { const t = (turn[k] -= level); x[k + 1] = x[k] + ds * Math.cos(t); y[k + 1] = y[k] + ds * Math.sin(t); }
+    for (let k = 0; k <= N; k++) { mx += x[k] / (N + 1); my += y[k] / (N + 1); }
+    for (let k = 0; k <= N; k++) { x[k] -= mx; y[k] -= my; }
+    return B;
+  }
+  return B;
+}
+
+// Free crawling: where the body goes and which way it faces, from its changing shape alone. Every piece of the body resists sliding
+// sideways `grip` times more than sliding lengthwise (resistive force theory). At every moment the worm moves and turns so that all
+// pushes along x, all pushes along y and all turning moments add up to zero. x, y: distance travelled in pixels; heading in radians, 0 = facing left.
+export function crawler() {
+  let ox, oy, ot; const W = { x: 0, y: 0, heading: 0, move };
+  function move(B, dt) {
+    if (ox) {
+      const K = PANEL.ground.grip, m = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]; // three balances for: speed along x, speed along y, turning
+      for (let k = 1; k < B.N; k += 3) {
+        const x = (B.x[k] + ox[k]) / 2, y = (B.y[k] + oy[k]) / 2, t = (B.turn[k] + ot[k]) / 2, c = Math.cos(t), q = Math.sin(t), vx = (B.x[k] - ox[k]) / dt, vy = (B.y[k] - oy[k]) / dt;
+        const a = c * c + K * q * q, b = (1 - K) * c * q, d = q * q + K * c * c, ta = x * b - y * a, td = x * d - y * b, fx = a * vx + b * vy, fy = b * vx + d * vy; // drag of this piece
+        m[0][0] += a; m[0][1] += b; m[0][2] += ta; m[0][3] -= fx; m[1][1] += d; m[1][2] += td; m[1][3] -= fy; m[2][2] += x * td - y * ta; m[2][3] -= x * fy - y * fx;
+      }
+      m[1][0] = m[0][1]; m[2][0] = m[0][2]; m[2][1] = m[1][2];
+      for (let p = 0; p < 3; p++) for (let j = 0; j < 3; j++) if (j !== p) { const f = m[j][p] / m[p][p]; for (let k = p; k < 4; k++) m[j][k] -= f * m[p][k]; }
+      const u = m[0][3] / m[0][0], v = m[1][3] / m[1][1], turn = (m[2][3] / m[2][2]) * dt, h = W.heading + turn / 2;
+      W.x += (Math.cos(h) * u - Math.sin(h) * v) * dt; W.y += (Math.sin(h) * u + Math.cos(h) * v) * dt; W.heading += turn;
+    }
+    ox = Float64Array.from(B.x); oy = Float64Array.from(B.y); ot = Float64Array.from(B.turn); return W;
+  }
+  return W;
+}
+
+// The view follows the worm the way eyes do: it picks up the worm's average speed and glides, so the push of every single stroke shows
+// as a small surge of the worm in the picture, not as a jerk of the ground. The further the worm gets from the middle, the quicker it follows.
+export function follower() {
+  let u = 0, v = 0; const E = { x: 0, y: 0, follow };
+  function follow(target, dt) {
+    const { rate, reach } = PANEL.follow, a = target.x - E.x, b = target.y - E.y, q = rate * (1 + (a * a + b * b) / (reach * reach));
+    u += q * q * a * dt; v += q * q * b * dt; E.x += (u + 2 * q * a) * dt; E.y += (v + 2 * q * b) * dt; return E;
+  }
+  return E;
 }
