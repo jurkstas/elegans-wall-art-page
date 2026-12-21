@@ -1,34 +1,26 @@
-// Front-panel layout in millimetres, generated from the cell table. x: head (left) to tail, y: up, origin at panel centre.
 export const PANEL = {
   w: 640, top: 404, bottom: -688,
-  // Crawling display: a 640 x 480 pixel screen above the anatomy, drawn by a microcontroller from the muscle voltages.
-  // x, y: centre on the panel in mm. mm: size of one pixel, here a 10.4 inch screen.
   screen: { x: 0, y: 312, w: 640, h: 480, mm: 0.33, frame: 6 },
-  // The worm on it, in pixels. length, half: body length and half thickness, about 1:16 as in a real adult (roughly 1 mm by 65 to 80 um); short enough to fit the screen in every direction.
-  // bend: how strongly the muscle signals curve the body, set so that its bends match 12 recorded worms (sim/lifelike.mjs).
-  // limit: softly caps very strong bends, so that a reversal does not fold the body up.
   crawl: { length: 440, half: 14, bend: 11, limit: 3 },
-  // Dim dots sliding past under the worm, in pixels. dot: radius. clear: gap around the worm. grip: how many times harder the body slides sideways than lengthwise. 80: recorded worms
-  // then travel as far as they really did (sim/run_slip.mjs); on agar a worm lies in its own groove.
   ground: { spacing: 64, dot: 3, clear: 9, grip: 80 },
-  // How the view follows the worm. rate: lower is smoother (per second). reach: distance from the middle, in pixels, at which it follows twice as quickly.
   follow: { rate: 0.4, reach: 45 },
   anatomy: { x0: -300, x1: 300, y: 150, half: 27 },   // body centre line and half height at the thickest point
   muscleRows: { DL: 197, DR: 189, VL: 111, VR: 103 }, // y of the four rows of muscle bars
   chips: { y: 88, rows: 5, dy: 10, dx: 6.3 },
   grid: { x0: -300, top: 30, pitch: 1.27 },
   pads: { food: { x: -290, label: "FOOD" }, light: { x: -235, label: "LIGHT" }, front: { x: -140, label: "TOUCH FRONT" }, tail: { x: 235, label: "TOUCH TAIL" } }, padY: 210, padR: 6,
+  states: [{ node: "serotonin", x: -258, y: 182.6, label: "SEROTONIN" }, { node: "tyramine", x: -126, y: 182.6, label: "TYRAMINE" }, { node: "arousal", x: 244, y: 182.6, label: "AROUSAL" },
+    { pad: "food", x: -290, y: 220 }, { pad: "after", x: -278, y: 220, label: "AFTER FOOD" }, { pad: "light", x: -235, y: 220 }, { pad: "front", x: -140, y: 220 }, { pad: "tail", x: 235, y: 220 },
+    ...[[1, 202.3, "BACK"], [-1, 97.8, "BELLY"]].flatMap(([side, y, label]) => Array.from({ length: 24 }, (_, row) => ({ row, side, x: -287.5 + 25 * row, y, r: 0.65, ...(row === 23 && { label, dx: 8 }) }))),
+    { slide: 1, x: -62, y: 182.6, label: "SLIDES FORWARD" }, { slide: -1, x: 10, y: 182.6, label: "SLIDES BACK" }],
 };
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-// body half height along 0 (nose) .. 1 (tail tip), as a share of the maximum: blunt head, long pointed tail
 export const outline = (u) => Math.sqrt(clamp(u / 0.06, 0, 1)) * clamp((1 - u) / 0.22, 0, 1) ** 0.75 * 0.92 + 0.08 * (u > 0 && u < 1 ? 1 : 0);
 
 export function layout(cells) {
   const P = PANEL, A = P.anatomy, W = A.x1 - A.x0, neurons = cells.filter((c) => c.kind === "neuron");
   const ys = neurons.map((c) => +c.y).sort((a, b) => a - b), n = ys.length, lo = ys[0], hi = ys[n - 1];
-  // The head holds about 190 of 302 neurons in a sixth of the body, so it is enlarged
   const along = (y) => { let a = 0, b = n - 1; while (a < b) { const m = (a + b) >> 1; ys[m] < y ? (a = m + 1) : (b = m); } return 0.025 + 0.95 * (0.5 * ((y - lo) / (hi - lo)) + 0.5 * (a / (n - 1))); };
-  // The model worm is bent. Straighten it using the ventral cord, which runs along the belly.
   const cord = neurons.filter((c) => /^(DA|DB|DD|VA|VB|VC|VD|AS)\d/.test(c.cell)).map((c) => [+c.y, +c.z]).sort((a, b) => a[0] - b[0]);
   const belly = (y) => { const near = cord.map((c) => [Math.abs(c[0] - y), c[1]]).sort((a, b) => a[0] - b[0]).slice(0, 7).map((c) => c[1]).sort((a, b) => a - b); return near[3]; };
   const headZ = neurons.filter((c) => +c.y < -245).map((c) => +c.z).sort((a, b) => a - b), headMid = headZ[headZ.length >> 1];
@@ -39,7 +31,6 @@ export function layout(cells) {
     pos.set(c.cell, { x: A.x0 + u * W, y: A.y + clamp(z, -0.9, 0.9) * A.half * outline(u), r: 1.3 });
   }
   const fixed = [];
-  // Pharynx (throat) as a row of red bars along the middle of the head
   const px = (i) => A.x0 + W * (0.045 + 0.034 * i);
   for (const c of cells) {
     let m;
@@ -54,7 +45,6 @@ export function layout(cells) {
     pos.set(c.cell, { x: A.x0 + W * s[0], y: A.y + s[1] * A.half * outline(s[0]), r: c.kind === "gut_muscle" ? 1.8 : 1.2 });
   }
   for (const [name, x, y, w, h] of fixed) pos.set(name, { x, y, w, h });
-  // Push overlapping lights apart, keeping them inside the body
   const free = [...pos.entries()].filter(([, p]) => !p.w).map(([, p]) => ({ p, x0: p.x, y0: p.y })), bars = [...pos.values()].filter((p) => p.w), gap = 5.1;
   for (let it = 0; it < 500; it++) {
     for (let i = 0; i < free.length; i++) {
@@ -70,9 +60,6 @@ export function layout(cells) {
   return pos;
 }
 
-// Resistor grid. Every cell has one column, its membrane, sorted along the body so it hangs below the cell's light.
-// Rows are sending cells. A chemical synapse sits where row and column cross. Below the rows the columns turn
-// diagonal, and a gap junction between two cells sits where their diagonals meet.
 export function wiring(worm, pos) {
   const G = PANEL.grid, n = worm.cells.length, order = [...Array(n).keys()].sort((a, b) => pos.get(worm.cells[a].cell).x - pos.get(worm.cells[b].cell).x), col = new Map(order.map((c, i) => [c, i]));
   const senders = new Set(worm.syn.filter((s) => s.origin !== "added").map((s) => s.pre)), rows = order.filter((i) => senders.has(i)), row = new Map(rows.map((c, i) => [c, i]));
@@ -85,12 +72,9 @@ export function wiring(worm, pos) {
   return { synapses, gaps, added, rows: rows.length, bottom, left: G.x0, right: G.x0 + (n - 1) * G.pitch };
 }
 
-// The crawling worm's centre line: a curve of fixed length. Each bend turns everything beyond it, so the direction at a place is
-// the sum of the bends before it, and the position is the sum of all the short steps in those directions. Deeper bends therefore
-// bring nose and tail closer together instead of stretching the body. The result is centred and levelled.
 export function bodyCurve(N = 150) {
   const F = PANEL.crawl, ds = F.length / N, x = new Float64Array(N + 1), y = new Float64Array(N + 1), turn = new Float64Array(N), B = { N, ds, x, y, turn, update };
-  const soft = (b) => b / (1 + (b / F.limit) ** 4) ** 0.25;
+  const soft = (b) => { const q = (b / F.limit) * (b / F.limit); return b / Math.sqrt(Math.sqrt(1 + q * q)); }; // not **: its last digit depends on the version of Node
   function update(bend) {
     let a = 0, mx = 0, my = 0, level = 0, total = 0;
     for (let k = 0; k < N; k++) { // direction along the body: bends added up, each a blend of the two nearest muscle rows
@@ -106,9 +90,6 @@ export function bodyCurve(N = 150) {
   return B;
 }
 
-// Free crawling: where the body goes and which way it faces, from its changing shape alone. Every piece of the body resists sliding
-// sideways `grip` times more than sliding lengthwise (resistive force theory). At every moment the worm moves and turns so that all
-// pushes along x, all pushes along y and all turning moments add up to zero. x, y: distance travelled in pixels; heading in radians, 0 = facing left.
 export function crawler() {
   let ox, oy, ot; const W = { x: 0, y: 0, heading: 0, move };
   function move(B, dt) {
@@ -129,8 +110,6 @@ export function crawler() {
   return W;
 }
 
-// The view follows the worm the way eyes do: it picks up the worm's average speed and glides, so the push of every single stroke shows
-// as a small surge of the worm in the picture, not as a jerk of the ground. The further the worm gets from the middle, the quicker it follows.
 export function follower() {
   let u = 0, v = 0; const E = { x: 0, y: 0, follow };
   function follow(target, dt) {

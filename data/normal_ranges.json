@@ -1,0 +1,39 @@
+{
+ "about": "Made by node sim/observe.mjs --build from 24099 single seconds of 12 real worms (Broekmans et al. 2016, CC0). For each measure: 0.5, 5, 95 and 99.5 % point.",
+ "curl": [
+  0.00721,
+  0.06749,
+  4.015,
+  6.967
+ ],
+ "deepest": [
+  6.745,
+  8.417,
+  19.92,
+  26.59
+ ],
+ "size": [
+  3.735,
+  4.61,
+  9.639,
+  11.46
+ ],
+ "change": [
+  5.486,
+  10.1,
+  25.44,
+  30.62
+ ],
+ "travel": [
+  -0.2839,
+  -0.1684,
+  0.3489,
+  0.3966
+ ],
+ "turning": [
+  0.08935,
+  1.013,
+  56.15,
+  104.7
+ ]
+}

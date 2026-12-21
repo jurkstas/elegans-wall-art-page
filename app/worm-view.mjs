@@ -1,4 +1,3 @@
-// The whole worm as a board, lit by the fast circuit model running live.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -7,24 +6,26 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { buildWorm, WormSim, defaults, parseCsv } from "../sim/worm.mjs";
-import { Body, PLATES } from "../sim/body.mjs";
+import { Body, onPlate } from "../sim/body.mjs"; import { fastSim } from "../sim/fast.mjs";
 import { PANEL, layout, outline, wiring, bodyCurve, crawler, follower } from "./layout.mjs";
 
 const $ = (s) => document.querySelector(s);
 const BARE = document.body.dataset.page === "look"; // the neutral test page: no pads, labels or camera control
 const get = async (u, kind) => { const r = await fetch(new URL(u, import.meta.url)); if (!r.ok) throw new Error(`${u} is missing.`); return r[kind](); };
-const ROLE = { sensory: "#12d060", inter: "#1a78ff", motor: "#9a4dff", muscle: "#ff1d0c", other: "#8c8064" };
+const ROLE = { sensory: "#12d060", inter: "#1a78ff", motor: "#9a4dff", muscle: "#ff1d0c", other: "#8c8064", state: "#ff9d00" };
 const roleOf = (c) => (c.kind === "neuron" ? (ROLE[c.role] ? c.role : "other") : c.kind === "other_cell" ? "other" : "muscle");
 
 try {
-  const [cells, links, params, cal, tuning] = await Promise.all([get("../data/cells.csv", "text"), get("../data/connections.csv", "text"), get("../sim/params.json", "json"), get("../sim/out/calibration.json", "json"), get("../sim/tuning.json", "json")]);
-  // On this computer only: saved versions, the best candidate of a running search, and a panel with the numbers behind them (panel.mjs).
-  const extra = ["localhost", "127.0.0.1"].includes(location.hostname) && !BARE ? await (await import(new URL("./panel.mjs", import.meta.url))).choose(tuning) : null;
-  start(parseCsv(cells), parseCsv(links), params, cal, { ...defaults(), ...(extra?.tuning ?? tuning) }, extra?.plate); extra?.show(window.worm);
+  const [cells, links, params, cal, tuning] = await Promise.all([get("../data/cells.csv", "text"), get("../data/connections.csv", "text"), get("../sim/params.json", "json"), get("../sim/out/calibration.json", "json"), get("../sim/published.json", "json")]); // the version the page runs, with its plate (sim/published.json)
+  const extra = ["localhost", "127.0.0.1"].includes(location.hostname) && !BARE && document.body.dataset.copy === undefined ? await (await import(new URL("./panel.mjs", import.meta.url))).choose(tuning) : null;
+  start(parseCsv(cells), parseCsv(links), params, cal, { ...defaults(), ...(extra?.tuning ?? tuning.tuning) }, extra ? extra.plate : tuning.plate, await engine()); extra?.show(window.worm);
+  if (!extra && !BARE) { const log = await (await import("./log.mjs")).startLog(window.worm, { name: `version ${tuning.version}`, seed: window.worm.seed, step: window.worm.dt(), plate: tuning.plate, noSave: true }), b = Object.assign(document.createElement("button"), { textContent: "Log", title: "What the worm does, as it happens" }); b.ariaPressed = log.open; b.onclick = () => (b.ariaPressed = log.toggle()); document.querySelector("#bar")?.insertBefore(b, document.querySelector("#about-open")); }
 } catch (e) { $("#error").textContent = e.message; throw e; }
 
-function start(cells, links, params, cal, T, plate) {
-  const worm = buildWorm(cells, links, T), seed = 1 + (Date.now() % 1e6), sim = new WormSim(worm, params, cal, { seed, plate: plate ? { body: new Body(PLATES[plate[0]]), pull: plate[1], bend: PANEL.crawl.bend, limit: PANEL.crawl.limit } : null }), pos = layout(cells), wires = wiring(worm, pos);
+async function engine() { if (new URLSearchParams(location.search).get("sim") === "js") return WormSim; try { return fastSim(await WebAssembly.compile(await get("../sim/fast/step.wasm", "arrayBuffer"))); } catch { return WormSim; } }
+
+function start(cells, links, params, cal, T, plate, Sim) {
+  const worm = buildWorm(cells, links, T), seed = 1 + (Date.now() % 1e6), sim = new Sim(worm, params, cal, { seed, plate: plate ? { body: onPlate(plate).make?.(seed) ?? new Body(onPlate(plate)), pull: plate[1], bend: PANEL.crawl.bend, limit: PANEL.crawl.limit } : null }), pos = layout(cells), wires = wiring(worm, pos);
   const peak = worm.nodes.map((x) => Math.max(...cal.kinds[x.kind].led.y));
   let DT = 2e-3; for (let i = 0; i < 2500; i++) sim.step(2e-3); // let the wave settle before the first picture
 
@@ -32,7 +33,8 @@ function start(cells, links, params, cal, T, plate) {
   const scene = new THREE.Scene(); scene.background = new THREE.Color("#08090b");
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.16;
   const key = new THREE.DirectionalLight("#fff4e2", 0.5); key.position.set(-300, 500, 700); scene.add(key);
-  const camera = new THREE.PerspectiveCamera(28, 1, 10, 8000), controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.minDistance = 120; controls.maxDistance = 4000;
+  const camera = new THREE.PerspectiveCamera(28, 1, 4, 8000), controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.minDistance = 30; controls.maxDistance = 4000;
+  controls.zoomToCursor = true; controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }; controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN }; controls.maxPolarAngle = Math.PI * 0.9; controls.minPolarAngle = Math.PI * 0.1; controls.minAzimuthAngle = -1.2; controls.maxAzimuthAngle = 1.2;
   if (BARE) { controls.enabled = false; renderer.domElement.style.touchAction = "auto"; }
 
   const std = (o) => new THREE.MeshStandardMaterial(o), H = PANEL.top - PANEL.bottom, MID = (PANEL.top + PANEL.bottom) / 2;
@@ -42,27 +44,23 @@ function start(cells, links, params, cal, T, plate) {
   const dummy = new THREE.Object3D(), col = new THREE.Color();
   function many(list, geo, mat, place, parent = scene) { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((p, i) => { dummy.position.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); place(p, dummy, i); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }); m.frustumCulled = false; parent.add(m); return m; }
 
-  // Grid: copper lines as thin strips, resistors as small blocks
   const g = PANEL.grid, n = cells.length, copper = std({ color: "#8a6a32", metalness: 0.9, roughness: 0.5, transparent: true }), unit = new THREE.BoxGeometry(1, 1, 1);
   many(Array.from({ length: n }, (_, i) => g.x0 + i * g.pitch), unit, copper, (x, d) => { d.position.set(x, (g.top + 6 + wires.bottom) / 2, 0.02); d.scale.set(0.16, g.top + 6 - wires.bottom, 0.08); });
   many(Array.from({ length: wires.rows }, (_, i) => g.top - i * g.pitch), unit, copper, (y, d) => { d.position.set((wires.left + wires.right) / 2, y, 0.01); d.scale.set(wires.right - wires.left, 0.12, 0.06); });
   const diag = []; for (let i = 0; i < n; i++) { const x = g.x0 + i * g.pitch; diag.push([x, (wires.right - x) / 2, 1], [x, (x - wires.left) / 2, -1]); }
   many(diag, unit, copper, ([x, len, s], d) => { d.position.set(x + (s * len) / 2, wires.bottom - len / 2, 0.02); d.rotation.z = (-s * Math.PI) / 4; d.scale.set(Math.max(0.01, len * Math.SQRT2), 0.12, 0.06); });
-  // From far away the lines are finer than a pixel and would shimmer, so they fade into an even tint
   const tint = new THREE.MeshBasicMaterial({ color: "#33260f", transparent: true, depthWrite: false }), outlineShape = new THREE.Shape([[wires.left, g.top + 6], [wires.right, g.top + 6], [wires.right, wires.bottom], [(wires.left + wires.right) / 2, wires.bottom - (wires.right - wires.left) / 2], [wires.left, wires.bottom]].map(([x, y]) => new THREE.Vector2(x, y)));
   const sheet = new THREE.Mesh(new THREE.ShapeGeometry(outlineShape), tint); sheet.position.z = 0.03; scene.add(sheet);
-  const fade = () => { const px = (2 * camera.position.distanceTo(controls.target) * Math.tan((camera.fov * Math.PI) / 360)) / view.clientHeight; copper.opacity = Math.max(0, Math.min(1, (0.6 - px) / 0.35)); tint.opacity = 1 - copper.opacity; };
+  const fade = () => { const px = (2 * camera.position.distanceTo(controls.target) * Math.tan((camera.fov * Math.PI) / 360)) / view.clientHeight; copper.opacity = Math.max(0, Math.min(1, (0.6 - px) / 0.35)); tint.opacity = 1 - copper.opacity; names.material.opacity = Math.max(0, Math.min(1, (0.27 - px) / 0.07)); names.visible = !BARE && names.material.opacity > 0; };
   const chip = new THREE.BoxGeometry(1.0, 0.75, 0.45), RES = { plus: "#b9b4a6", minus: "#b5533f", license: "#c99a3a", gap: "#5f93bd", added: "#f0ece0" };
   const resist = (list, color, turn) => { const m = many(list, chip, std({ color: "#ffffff", roughness: 0.5 }), (p, d) => { d.position.set(p.x, p.y, 0.3); d.rotation.z = turn; }); list.forEach((p, i) => m.setColorAt(i, col.set(color(p)))); };
   resist(wires.synapses, (p) => (p.license ? RES.license : p.sign < 0 ? RES.minus : RES.plus), 0); resist(wires.gaps, () => RES.gap, 0); resist(wires.added, () => RES.added, 0);
 
-  // One quad op-amp package per cell
   const C = PANEL.chips, perRow = Math.ceil(n / C.rows), sorted = [...Array(n).keys()].sort((a, b) => pos.get(cells[a].cell).x - pos.get(cells[b].cell).x);
   many(sorted, new THREE.BoxGeometry(5, 4.4, 1.1), std({ color: "#17181c", roughness: 0.5 }), (_, d, i) => d.position.set(-300 + 3 + Math.floor(i / C.rows) * C.dx, C.y - (i % C.rows) * C.dy, 0.7));
   const pins = []; sorted.forEach((_, i) => { for (let k = 0; k < 7; k++) for (const e of [-1, 1]) pins.push([-300 + 3 + Math.floor(i / C.rows) * C.dx + (k - 3) * 0.65, C.y - (i % C.rows) * C.dy + e * 2.7]); });
   many(pins, new THREE.BoxGeometry(0.26, 1, 0.2), std({ color: "#8d9196", metalness: 0.6, roughness: 0.6 }), ([x, y], d) => d.position.set(x, y, 0.12));
 
-  // Lights. Colours above 1 spill over as glow.
   const lamp = () => new THREE.MeshBasicMaterial({ color: "#ffffff" });
   const paint = (m, i, c, b, idle = 0.05) => { const k = idle + b; m.instanceColor.array[3 * i] = c.r * k + 0.004; m.instanceColor.array[3 * i + 1] = c.g * k + 0.004; m.instanceColor.array[3 * i + 2] = c.b * k + 0.004; };
   const colour = cells.map((c) => new THREE.Color(ROLE[roleOf(c)]));
@@ -72,7 +70,16 @@ function start(cells, links, params, cal, T, plate) {
   const strips = white(many(bars, unit, lamp(), (i, d) => { const p = pos.get(cells[i].cell); d.position.set(p.x, p.y, 0.8); d.scale.set(p.w, p.h, 1.4); }));
   { const a = PANEL.anatomy, up = [], down = []; for (let i = 0; i <= 160; i++) { const u = i / 160, x = a.x0 + u * (a.x1 - a.x0), h = a.half * outline(u) + 1.5; up.push(new THREE.Vector3(x, a.y + h, 0.1)); down.unshift(new THREE.Vector3(x, a.y - h, 0.1)); } scene.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([...up, ...down]), new THREE.LineBasicMaterial({ color: "#6b5730" }))); }
 
-  // Crawling display: a screen. The view glides along with the worm; the ground, a staggered lattice of dim dots, slides past under it.
+  const names = (() => {
+    const W = 128, H = 32, across = 16, down = Math.ceil(n / across), c = document.createElement("canvas"); c.width = W * across; c.height = H * down; const p = c.getContext("2d"); p.fillStyle = "#c9c6bc"; p.font = "600 24px system-ui, sans-serif"; p.textAlign = "center"; p.textBaseline = "middle";
+    const at = [], uv = [], index = []; cells.forEach((x, i) => {
+      const q = pos.get(x.cell), a = i % across, b = Math.floor(i / across), tall = q.w ? (q.h > 4 ? 2.2 : 1.1) : 1.5, half = (tall * W) / H / 2, y = q.y - (q.w ? q.h / 2 : q.r) - tall / 2 - 0.05; p.fillText(x.cell, (a + 0.5) * W, (b + 0.5) * H, W - 4);
+      for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { at.push(q.x + dx * half, y + (dy * tall) / 2, 1.6); uv.push((a + (dx + 1) / 2) / across, 1 - (b + (1 - dy) / 2) / down); } index.push(4 * i, 4 * i + 1, 4 * i + 2, 4 * i, 4 * i + 2, 4 * i + 3);
+    });
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false })); scene.add(m); return m;
+  })();
+
   const S = PANEL.screen, F = PANEL.crawl, G = PANEL.ground, body = bodyCurve(), path = crawler(), eye = follower(), picture = document.createElement("canvas"); let since = 0;
   picture.width = S.w; picture.height = S.h; const pen = picture.getContext("2d"), glass = new THREE.CanvasTexture(picture); glass.colorSpace = THREE.SRGBColorSpace; glass.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const bezel = new THREE.Mesh(new THREE.BoxGeometry(S.w * S.mm + 2 * S.frame, S.h * S.mm + 2 * S.frame, 4), std({ color: "#1b1d20", roughness: 0.6 })); bezel.position.set(S.x, S.y, 2);
@@ -90,22 +97,30 @@ function start(cells, links, params, cal, T, plate) {
   }
   let ground = new URLSearchParams(location.search).get("ground") !== "off";
 
-  // Touch pads
+  const text = (label, h, x, y) => { const c = document.createElement("canvas"); c.width = 512; c.height = 64; const p = c.getContext("2d"); p.fillStyle = "#d9d6cc"; p.font = "600 40px system-ui, sans-serif"; p.textBaseline = "middle"; p.fillText(label, 4, 34);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(8 * h, h), new THREE.MeshBasicMaterial({ map: t, transparent: true })); m.position.set(x + 4 * h, y, 0.2); m.visible = !BARE; scene.add(m); return m; };
   const pads = {}; for (const [name, p] of Object.entries(PANEL.pads)) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(PANEL.padR, PANEL.padR, 0.5, 48), gold.clone()); m.rotation.x = Math.PI / 2; m.name = name;
-    const c = document.createElement("canvas"); c.width = 512; c.height = 64; const x = c.getContext("2d"); x.fillStyle = "#d9d6cc"; x.font = "600 40px system-ui, sans-serif"; x.textBaseline = "middle"; x.fillText(p.label, 4, 34);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const label = new THREE.Mesh(new THREE.PlaneGeometry(64, 8), new THREE.MeshBasicMaterial({ map: t, transparent: true })); pads[name] = { m, label, p }; m.visible = label.visible = !BARE; m.position.set(p.x, PANEL.padY, 0.3); label.position.set(p.x + PANEL.padR + 35, PANEL.padY, 0.2); scene.add(m, label);
+    pads[name] = { m, p, label: text(p.label, 8, p.x + PANEL.padR + 3, PANEL.padY) }; m.visible = !BARE; m.position.set(p.x, PANEL.padY, 0.3); scene.add(m);
   }
+  const states = PANEL.states.filter((s) => (s.side || s.slide ? plate?.[2] === "circuit" : s.node || !BARE)).map((s) => ({ ...s, i: worm.nodes.findIndex((x) => x.name === s.node), from: sim.pads.find((p) => p.name === s.pad) })), amber = new THREE.Color(ROLE.state);
+  const lights = white(many(states, new THREE.CylinderGeometry(1.9, 1.9, 0.8, 24), lamp(), (s, d) => { d.position.set(s.x, s.y, 0.5); d.rotation.x = Math.PI / 2; d.scale.setScalar(s.r ?? 1); })); for (const s of states) if (s.label) text(s.label, 5, s.x + (s.dx ?? 3), s.y);
+  const part = (x) => Math.min(1, Math.max(0, x)), charge = (s, led) => (s.side ? part((s.side * sim.plate.body.bend[s.row]) / PANEL.crawl.bend) : s.slide ? part((-s.slide * sim.plate.body.V) / 0.9) : s.node ? led[s.i] / peak[s.i] : Math.min(1, s.from.level));
 
-  let framing = "worm";
+  let framing = "worm"; // null once the viewer has moved the board: a change of window size then leaves the view alone
   function frame() {
-    const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+    const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); if (!framing) return;
     const [lo, hi] = framing === "worm" ? [84, PANEL.top] : [PANEL.bottom, PANEL.top], t = Math.tan((camera.fov * Math.PI) / 360), dist = Math.max((PANEL.w * 1.04) / (2 * t * camera.aspect), ((hi - lo) * 1.06) / (2 * t));
     controls.target.set(0, (lo + hi) / 2, 0); camera.position.set(0, (lo + hi) / 2 - dist * 0.12, dist); controls.update();
   }
   const press = (attr, v) => document.querySelectorAll(`[data-${attr}]`).forEach((b) => b.setAttribute("aria-pressed", b.dataset[attr] === v));
 
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })); composer.addPass(new RenderPass(scene, camera)); composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.5, 1.0)); composer.addPass(new OutputPass());
+  controls.addEventListener("start", () => { framing = null; press("frame", framing); });
+  const ahead = new THREE.Vector3(), keep = () => {
+    controls.update(); if (framing) return; camera.getWorldDirection(ahead); if (ahead.z > -0.05) return; const t = controls.target.copy(camera.position).addScaledVector(ahead, -camera.position.z / ahead.z), x = Math.min(PANEL.w / 2, Math.max(-PANEL.w / 2, t.x)), y = Math.min(PANEL.top, Math.max(PANEL.bottom, t.y));
+    camera.position.x += x - t.x; camera.position.y += y - t.y; t.x = x; t.y = y;
+  };
   press("frame", framing); new ResizeObserver(frame).observe(view); frame();
   document.querySelectorAll("[data-frame]").forEach((b) => (b.onclick = () => { framing = b.dataset.frame; press("frame", framing); frame(); }));
 
@@ -125,19 +140,17 @@ function start(cells, links, params, cal, T, plate) {
   function light() {
     const led = sim.leds(); for (let i = 0; i < n; i++) bright[i] = led[i] / peak[i]; sim.bend(bend);
     round.forEach((i, k) => paint(dots, k, colour[i], 4.5 * bright[i], 0.07)); bars.forEach((i, k) => paint(strips, k, colour[i], 2.6 * bright[i], 0.05));
-    body.update(bend); draw();
-    for (const m of [dots, strips]) m.instanceColor.needsUpdate = true;
+    states.forEach((s, k) => paint(lights, k, amber, 4 * charge(s, led), 0.07)); body.update(bend); draw();
+    for (const m of [dots, strips, lights]) m.instanceColor.needsUpdate = true;
   }
   let hear = null, beat = 0;
   const advance = (steps) => { for (let i = 0; i < steps; i++) { sim.step(DT); if ((since += DT) > 0.0099) { eye.follow(path.move(body.update(sim.bend(bend)), since), since); since = 0; if (hear && ++beat % 4 === 0) hear(sim); } } };
   let last = performance.now(), load = 0, slow = 16;
   renderer.setAnimationLoop((now) => {
     sim.press = held; const gap = now - last, steps = Math.round(Math.min(gap / 1000, 0.1) / DT), t0 = performance.now(); last = now; advance(steps);
-    // Slow device: take coarser steps (the behaviour tests also pass at 2 ms) and draw fewer pixels
     if (steps > 4 && gap < 500) { load += ((performance.now() - t0) / (steps * DT * 1000) - load) * 0.03; slow += (gap - slow) * 0.03; if (load > 0.35) DT = 4e-3; if (slow > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); composer.setPixelRatio(1); frame(); slow = 16; } }
-    light(); controls.update(); fade(); composer.render();
+    light(); keep(); fade(); composer.render();
   });
-  // For testing: jump ahead without waiting
   $("#loading")?.remove();
-  window.worm = { sim, worm, T, seed, listen: (f) => (hear = f), path, dt: () => DT, touch, setGround, eye, speed: () => ({ load, frame: slow, DT, ratio: renderer.getPixelRatio() }), skip(s, p = held) { sim.press = p; advance(Math.round(s / DT)); light(); composer.render(); return Array.from(sim.bend(), (x) => +x.toFixed(2)); } };
+  window.worm = { camera, controls, states: () => Object.fromEntries(states.map((s) => [s.node ?? s.pad ?? (s.slide ? `slide ${s.slide}` : `${s.side > 0 ? "back" : "belly"} ${s.row + 1}`), +charge(s, sim.leds()).toFixed(3)])), sim, worm, T, seed, listen: (f) => (hear = f), path, dt: () => DT, touch, setGround, eye, speed: () => ({ load, frame: slow, DT, ratio: renderer.getPixelRatio() }), skip(s, p = held) { sim.press = p; advance(Math.round(s / DT)); light(); composer.render(); return Array.from(sim.bend(), (x) => +x.toFixed(2)); } };
 }
