@@ -44,7 +44,7 @@
     <button class="pad" data-pad="front">Touch front</button><button class="pad" data-pad="tail">Touch tail</button>
     <button class="pad" data-pad="light">Light</button><button class="pad" data-pad="food" data-toggle>Food</button>
   </div>
-  <div class="set" aria-label="Camera"><button data-frame="worm">Worm</button><button data-frame="all">Whole piece</button></div>
+  <div class="set" aria-label="Camera"><button data-frame="worm">Worm</button><button data-frame="back" title="The back of the board: every part, with its value when you come close">Electronics</button></div>
   <button data-ground aria-pressed="true">Moving ground</button>
   <button data-zoom="-1" title="Zoom the worm screen out">−</button><span data-zoom-label style="padding:0 6px">screen 1.5 mm</span><button data-zoom="1" title="Zoom the worm screen in">+</button>
   <button data-speed="-1" title="Slower">−</button><span data-speed-label style="padding:0 6px">speed 1×</span><button data-speed="1" title="Faster (same simulation, fewer pictures)">+</button>
@@ -60,7 +60,7 @@
     <li>The 6,312 connections between 473 cells are measured. Their strengths are tuned by us.</li>
     <li>We added 542 links, mostly so that the worm feels its own bending. It does not crawl without them, and it does not crawl without the measured wiring either.</li>
     <li>For 987 connections we chose whether they excite or inhibit. In 20 of those we went against the published prediction.</li>
-    <li>Amber lights show the added parts that hold a charge for a while: three slow lines that stand in for body chemicals (serotonin, tyramine, arousal), and the capacitors behind the pads. On a worm that lies on the plate circuit they also show how each of its 24 sections is really bent, to the back above and to the belly below, and which way the body slides along its track.</li>
+    <li>Amber lights show the added parts that hold a charge for a while: three slow lines that stand in for body chemicals (serotonin, tyramine, arousal), and the capacitors that remember a stimulus for a while (food, after food, light, touched front, touched tail), all in one labelled row under the worm, with which way the body slides along its track, and three from the gut model: how fed the worm is, the gut peptide that starts each emptying, and how fast it eats. Above each ring of the gut a thin red strip shows how hard the body muscles squeeze it, which pushes the contents along. On a worm that lies on the plate circuit, the rows of small amber lights above and below the body show how each of its 24 sections is really bent, to the back above and to the belly below.</li>
     <li>One neuron pair (AIB) has a larger capacitor, so that the deep turn comes only after a long reversal. Its size, and the strengths of many links, are our choice.</li>
     <li>The dots sliding past under the moving worm are its ground. Where it goes and how it turns are worked out from how the body pushes against the ground, with friction and bend depth taken from <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3379020">worms measured on agar</a>.</li>
     <li>The same circuit, part by part, was run in an electronics simulator (SPICE). It shows the same responses to touch, tail, food and light.</li>

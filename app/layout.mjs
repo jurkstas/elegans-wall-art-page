@@ -1,22 +1,29 @@
 export const PANEL = {
-  w: 640, top: 404, bottom: -688,
+  w: 640, top: 404, bottom: 73, // trimmed to what the front needs (user, 23 Dec): about 7 mm past the screen frame above and the amber row below
   screen: { x: 0, y: 312, w: 640, h: 480, mm: 0.33, frame: 6 },
   crawl: { length: 440, half: 14, bend: 11, limit: 3 },
   ground: { spacing: 64, dot: 3, clear: 9, grip: 80 },
   follow: { rate: 0.4, reach: 45 },
-  anatomy: { x0: -300, x1: 300, y: 150, half: 27 },   // body centre line and half height at the thickest point
-  muscleRows: { DL: 197, DR: 189, VL: 111, VR: 103 }, // y of the four rows of muscle bars
+  anatomy: { x0: -300, x1: 300, y: 150, half: 27 },
+  gutRows: { x0: -100, x1: 238, y: 158, half: 5.2 }, // the gut display: cells and contents within y +- (half + 0.8), the squeeze strip above up to + (half + 2.5) (worm-view.mjs); neuron lights keep clear of it   // body centre line and half height at the thickest point
   chips: { y: 88, rows: 5, dy: 10, dx: 6.3 },
   grid: { x0: -300, top: 30, pitch: 1.27 },
   pads: { food: { x: -290, label: "FOOD" }, light: { x: -235, label: "LIGHT" }, front: { x: -140, label: "TOUCH FRONT" }, tail: { x: 235, label: "TOUCH TAIL" } }, padY: 210, padR: 6,
-  states: [{ node: "serotonin", x: -258, y: 182.6, label: "SEROTONIN" }, { node: "tyramine", x: -126, y: 182.6, label: "TYRAMINE" }, { node: "arousal", x: 244, y: 182.6, label: "AROUSAL" },
-    { pad: "food", x: -290, y: 220 }, { pad: "after", x: -278, y: 220, label: "AFTER FOOD" }, { pad: "light", x: -235, y: 220 }, { pad: "front", x: -140, y: 220 }, { pad: "tail", x: 235, y: 220 },
-    ...[[1, 202.3, "BACK"], [-1, 97.8, "BELLY"]].flatMap(([side, y, label]) => Array.from({ length: 24 }, (_, row) => ({ row, side, x: -287.5 + 25 * row, y, r: 0.65, ...(row === 23 && { label, dx: 8 }) }))),
-    { slide: 1, x: -62, y: 182.6, label: "SLIDES FORWARD" }, { slide: -1, x: 10, y: 182.6, label: "SLIDES BACK" }],
+  states: [...[{ pad: "food", label: "FOOD" }, { pad: "after", label: "AFTER FOOD" }, { pad: "light", label: "LIGHT" }, { pad: "front", label: "TOUCHED FRONT" }, { pad: "tail", label: "TOUCHED TAIL" },
+    { node: "serotonin", label: "SEROTONIN" }, { node: "tyramine", label: "TYRAMINE" }, { node: "arousal", label: "AROUSAL" }, { slide: 1, label: "SLIDES FORWARD" }, { slide: -1, label: "SLIDES BACK" },
+    { gut: "fed", full: 1, label: "FED" }, { gut: "pep", full: 0.8, label: "GUT PEPTIDE" }, { gut: "pump", full: 1.2, label: "EATING" }].map((s, k) => ({ ...s, x: -285 + 45 * k, y: 82 })),
+    ...[[1, 202.3, "BACK"], [-1, 97.8, "BELLY"]].flatMap(([side, y, label]) => Array.from({ length: 24 }, (_, row) => ({ row, side, x: -287.5 + 25 * row, y, r: 0.65 }))),
+  ],
 };
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const outline = (u) => Math.sqrt(clamp(u / 0.06, 0, 1)) * clamp((1 - u) / 0.22, 0, 1) ** 0.75 * 0.92 + 0.08 * (u > 0 && u < 1 ? 1 : 0);
 
+export const muscleBars = (() => {
+  const A = PANEL.anatomy, W = A.x1 - A.x0, bw = W / 24, hw = (bw - 3) / 2;
+  return Array.from({ length: 24 }, (_, r) => { const c = A.x0 + (r + 0.5) * bw; let e = 0; for (let k = 0; k <= 20; k++) e = Math.max(e, A.half * outline((c - hw + (k / 20) * 2 * hw - A.x0) / W)); const yIn = e + 3.2 + 2.6; return { c, hw, yIn, yOut: yIn + 8, o: yIn + 8 + 6.6 }; });
+})();
+export const bodyHalf = (x) => { const A = PANEL.anatomy, u = (x - A.x0) / (A.x1 - A.x0); let h = u >= 0 && u <= 1 ? A.half * outline(u) + 1.5 : 0;
+  for (const b of muscleBars) { const t = Math.abs(x - b.c) / (b.hw + 1); h = Math.max(h, t <= 1 ? b.o : t < 2 ? b.o * Math.sqrt(1 - (t - 1) ** 2) : 0); } return h; };
 export function layout(cells) {
   const P = PANEL, A = P.anatomy, W = A.x1 - A.x0, neurons = cells.filter((c) => c.kind === "neuron");
   const ys = neurons.map((c) => +c.y).sort((a, b) => a - b), n = ys.length, lo = ys[0], hi = ys[n - 1];
@@ -45,18 +52,21 @@ export function layout(cells) {
     pos.set(c.cell, { x: A.x0 + W * s[0], y: A.y + s[1] * A.half * outline(s[0]), r: c.kind === "gut_muscle" ? 1.8 : 1.2 });
   }
   for (const [name, x, y, w, h] of fixed) pos.set(name, { x, y, w, h });
-  const free = [...pos.entries()].filter(([, p]) => !p.w).map(([, p]) => ({ p, x0: p.x, y0: p.y })), bars = [...pos.values()].filter((p) => p.w), gap = 5.1;
-  for (let it = 0; it < 500; it++) {
+  const free = [...pos.entries()].filter(([, p]) => !p.w).map(([, p]) => ({ p, x0: p.x, y0: p.y })), G = P.gutRows, bars = [...[...pos.values()].filter((p) => p.w), { x: (G.x0 + G.x1) / 2, y: G.y, w: G.x1 - G.x0, h: 2 * (G.half + 0.83 + 1.7), gut: true }], gap = 5.3;
+  const caught = (a) => bars.find((b) => !b.gut && Math.abs(a.x - b.x) < b.w / 2 + 3.2 && a.y - b.y < b.h / 2 + 3.2 && b.y - a.y < b.h / 2 + 3.2 + (b.h > 4 ? 2.5 : 1.4));
+  const stepOut = () => { for (const { p: a } of free) { let b = caught(a); const s = b && (a.x < b.x ? -1 : 1); for (let k = 0; b && k < 20; k++, b = caught(a)) a.x = b.x + s * (b.w / 2 + 3.25); } };
+  for (let it = 0; it < 700; it++) {
+    if (it === 420 || it === 520) stepOut(); // then the spacing still has rounds to settle
     for (let i = 0; i < free.length; i++) {
       const a = free[i].p;
       for (let j = i + 1; j < free.length; j++) { const b = free[j].p, dx = b.x - a.x || 1e-3 * (i - j), dy = b.y - a.y || 1e-3, d = Math.hypot(dx, dy); if (d < gap) { const s = ((gap - d) / d) * 0.5; a.x -= dx * s; a.y -= dy * s; b.x += dx * s; b.y += dy * s; } }
-      for (const b of bars) { const dx = a.x - b.x, dy = a.y - b.y, ox = b.w / 2 + 1.7 - Math.abs(dx), oy = b.h / 2 + 2.1 - Math.abs(dy); if (ox > 0 && oy > 0) { if (oy < ox) a.y += oy * Math.sign(dy || 1); else a.x += ox * Math.sign(dx || 1); } }
+      for (const b of bars) { const dx = a.x - b.x, dy = a.y - b.y, ox = b.w / 2 + 3.2 - Math.abs(dx), oy = b.h / 2 + 3.2 + (dy < 0 && !b.gut ? (b.h > 4 ? 2.5 : 1.4) : 0) - Math.abs(dy); if (ox > 0 && oy > 0) { if (oy < ox) a.y += oy * Math.sign(dy || 1); else a.x += ox * Math.sign(dx || 1); } }
       if (it < 400) { a.x += (free[i].x0 - a.x) * 0.02; a.y += (free[i].y0 - a.y) * 0.02; }
       a.x = clamp(a.x, A.x0 + 4, A.x1 - 3); const lim = Math.max(1, A.half * outline((a.x - A.x0) / W) - 2.2); a.y = clamp(a.y, A.y - lim, A.y + lim);
     }
   }
   const barW = W / 24;
-  for (const c of cells) if (c.kind === "body_muscle") { const x = A.x0 + (+c.muscle_row - 0.5) * barW; pos.set(c.cell, { x, y: P.muscleRows[c.quadrant], w: barW - 3, h: 5.2 }); }
+  for (const c of cells) if (c.kind === "body_muscle") { const x = A.x0 + (+c.muscle_row - 0.5) * barW; const b = muscleBars[+c.muscle_row - 1]; pos.set(c.cell, { x, y: A.y + { DL: b.yOut, DR: b.yIn, VL: -b.yIn, VR: -b.yOut }[c.quadrant], w: barW - 3, h: 5.2 }); }
   return pos;
 }
 
