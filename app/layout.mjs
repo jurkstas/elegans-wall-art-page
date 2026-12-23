@@ -75,14 +75,14 @@ export function wiring(worm, pos) {
 export function bodyCurve(N = 150) {
   const F = PANEL.crawl, ds = F.length / N, x = new Float64Array(N + 1), y = new Float64Array(N + 1), turn = new Float64Array(N), B = { N, ds, x, y, turn, update };
   const soft = (b) => { const q = (b / F.limit) * (b / F.limit); return b / Math.sqrt(Math.sqrt(1 + q * q)); }; // not **: its last digit depends on the version of Node
-  function update(bend) {
+  function update(bend, short) { // short (optional): how much shorter each muscle row is (body_length.mjs)
     let a = 0, mx = 0, my = 0, level = 0, total = 0;
     for (let k = 0; k < N; k++) { // direction along the body: bends added up, each a blend of the two nearest muscle rows
       const u = (k + 0.5) / N, p = clamp(u * 24 - 0.5, 0, 23), i = Math.min(22, Math.floor(p)), step = (F.bend * lerp(soft(bend[i]), soft(bend[i + 1]), p - i)) / N;
       turn[k] = a + step / 2; a += step; level += u * (1 - u) * turn[k]; total += u * (1 - u);
     }
     x[0] = y[0] = 0; level /= total; // level: average direction, the middle of the body counting most
-    for (let k = 0; k < N; k++) { const t = (turn[k] -= level); x[k + 1] = x[k] + ds * Math.cos(t); y[k + 1] = y[k] + ds * Math.sin(t); }
+    for (let k = 0; k < N; k++) { const t = (turn[k] -= level), d = short ? ds * (1 - short[Math.min(23, Math.floor(((k + 0.5) / N) * 24))]) : ds; x[k + 1] = x[k] + d * Math.cos(t); y[k + 1] = y[k] + d * Math.sin(t); }
     for (let k = 0; k <= N; k++) { mx += x[k] / (N + 1); my += y[k] / (N + 1); }
     for (let k = 0; k <= N; k++) { x[k] -= mx; y[k] -= my; }
     return B;

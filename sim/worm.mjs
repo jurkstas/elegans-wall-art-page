@@ -1,4 +1,8 @@
 
+export const TEMPO = { smooth: 0.05, shift: 0.2, form: "exp", hard: false };
+export const PAD = { rise: 0.03, knee: 0.02, hard: false }; // hard: the old hard switch and max, only to compare old with new (sim/run_pad_check.mjs)
+export const padMax0 = (x) => PAD.hard ? Math.max(0, x) : 0.5 * (x + Math.sqrt(x * x + PAD.knee * PAD.knee)) - 0.5 * PAD.knee; // smooth max(0, x): 0 at 0, -knee/2 far below
+
 export function parseCsv(text) {
   const [h, ...rows] = text.trim().split(/\r?\n/).map((l) => l.split(","));
   return rows.map((r) => Object.fromEntries(h.map((k, i) => [k, r[i]])));
@@ -169,15 +173,36 @@ export function buildWorm(cells, connections, T) {
     light: group(["ASJL", "ASJR", "ASKL", "ASKR", "AWBL", "AWBR", "ASHL", "ASHR"]).map((post) => ({ post, g: T.light_in })),
     after: group(["AWCL", "AWCR"]).map((post) => ({ post, g: T.food_after })), // food pad through a capacitor: a pulse on release
   };
+  if (T.co2_in > 0) inputs.co2 = group(["BAGL", "BAGR"]).map((post) => ({ post, g: T.co2_in }));
+  if (T.co2_rise > 0) inputs.co2rise = group(["BAGL", "BAGR"]).map((post) => ({ post, g: T.co2_rise }));
   const wander = [inputs.front, inputs.tail, inputs.food, inputs.light].flatMap((list, source) => { const g = T[WANDER.names[source]] ?? 0; return g > 0 ? list.map((x) => ({ source, post: x.post, g: buyable(g), sign: x.sign ?? 1 })) : []; });
-  const hold = { front: T.hold_front, tail: T.hold_tail, food: T.hold_food, light: T.hold_light };
+  const hold = { front: T.hold_front, tail: T.hold_tail, food: T.hold_food, light: T.hold_light, co2: T.hold_co2 ?? 1 };
   for (const x of [...syn, ...gaps, ...Object.values(inputs).flat()]) x.g = buyable(x.g);
   for (const x of nodes) x.leak = buyable(x.leak);
-  return { cells, ix, nodes, syn, gaps, inputs, wander, muscle, hold, afterTime: T.after_time, tempo: { serotonin, arousal, muscles: [...muscle.values()] } };
+  return { cells, ix, nodes, syn, gaps, inputs, wander, muscle, hold, afterTime: T.after_time, co2Adapt: T.co2_adapt ?? 60, tempo: { serotonin, arousal, muscles: [...muscle.values()] }, tempoAt: T.tempoAt ?? null }; // tempoAt: where the tempo capacitors sit, from the tuning (version 9 on: the motor neurons); null = on the body muscles
+}
+
+export function driveWorm(worm, { avbBias = 1, avaBias = 1, avbLinks = 1, avaLinks = 1, arAVB = 0, seAVB = 0 }) {
+  const cls = (i) => worm.cells[i]?.cls, B = /^(DB|VB)$/, A = /^(DA|VA|AS)$/, f = (a, b) => (cls(a) === "AVB" && B.test(cls(b))) || (cls(b) === "AVB" && B.test(cls(a))) ? avbLinks : (cls(a) === "AVA" && A.test(cls(b))) || (cls(b) === "AVA" && A.test(cls(a))) ? avaLinks : 1;
+  const nodes = worm.nodes.map((x, i) => (cls(i) === "AVB" ? { ...x, bias: x.bias * avbBias } : cls(i) === "AVA" ? { ...x, bias: x.bias * avaBias } : x));
+  const syn = worm.syn.map((x) => { const k = f(x.pre, x.post); return k === 1 ? x : { ...x, g: x.g * k }; }), gaps = worm.gaps.map((x) => { const k = f(x.a, x.b); return k === 1 ? x : { ...x, g: x.g * k }; });
+  for (const i of ["AVBL", "AVBR"].map((n) => worm.ix.get(n))) { if (arAVB > 0) syn.push({ pre: worm.tempo.arousal, post: i, g: arAVB / 2, sign: 1, origin: "added", why: "arousal" }); if (seAVB > 0) syn.push({ pre: worm.tempo.serotonin, post: i, g: seAVB / 2, sign: -1, origin: "added", why: "serotonin" }); }
+  return { ...worm, nodes, syn, gaps };
+}
+
+export function tempoPlan(worm, params, tempoAt = worm.tempoAt) {
+  const tp = params.tempo, cm = worm.nodes.map((x) => params.kinds[x.kind].c_mem * (x.cap ?? 1)), muscles = worm.tempo.muscles;
+  if (!tempoAt) { for (const m of muscles) cm[m] = (params.kinds.muscle.c_mem - tp.c_fast) * (worm.nodes[m].cap ?? 1); return { list: muscles, cf: tp.c_fast, cs: tp.c_slow, g: tp.g_on_units, cm }; }
+  const pick = { command: /^(AVA|AVB|AVD|PVC)$/, motor: /^(DA|DB|DD|VA|VB|VD|AS)$/ }[tempoAt.cells], list = tempoAt.cells === "none" ? [] : pick ? worm.cells.flatMap((c, i) => (c.kind === "neuron" && pick.test(c.cls) ? [i] : [])) : muscles;
+  const r = tempoAt.scale ?? (pick ? params.kinds.neuron.c_mem / params.kinds.muscle.c_mem : 1), cf = tp.c_fast * r, cs = tp.c_slow * r;
+  for (const m of list) if (!(pick && tempoAt.scale)) cm[m] -= cf;
+  if (pick && tempoAt.bare) for (const m of muscles) cm[m] = params.kinds.muscle.c_mem - tp.c_fast;
+  return { list, cf, cs, g: tempoAt.g ?? tp.g_on_units, cm };
 }
 
 export class WormSim {
-  constructor(worm, params, cal, { seed = 1, noise = NOISE, parts = null, plate = null, tempoAt = null } = {}) {
+  constructor(worm, params, cal, { seed = 1, noise = NOISE, parts = null, plate = null, tempoAt = worm.tempoAt ?? null, drive = null } = {}) {
+    if (drive) worm = driveWorm(worm, drive); // trial only (sim/_drive.html): command neurons driving the motor neurons harder or softer
     this.offset = parts?.offset ?? new Float64Array(worm.nodes.length);
     const n = (this.n = worm.nodes.length), G = 1 / params.unit_synapse_ohm;
     this.worm = worm; this.t = 0; this.noise = noise; this.vmid = params.supply.vmid;
@@ -196,13 +221,14 @@ export class WormSim {
     const tp = params.tempo;
     if (!tempoAt) { this.tempo = { ...worm.tempo, g: tp.g_on_units, full: tp.v_full, kf: G / tp.c_fast, ks: G / tp.c_slow, uf: new Float64Array(worm.tempo.muscles.length), us: new Float64Array(worm.tempo.muscles.length) };
       for (const m of worm.tempo.muscles) this.gc[m] = G / (params.kinds.muscle.c_mem - tp.c_fast); }
-    else { // trial only (sim/_tempo_where.mjs): the same two switched capacitors on other cells. tempoAt: { cells: "muscle" | "command" | "motor", g: switch conductance in units }
-      const pick = { command: /^(AVA|AVB|AVD|PVC)$/, motor: /^(DA|DB|DD|VA|VB|VD|AS)$/ }[tempoAt.cells], list = pick ? worm.cells.flatMap((c, i) => (c.kind === "neuron" && pick.test(c.cls) ? [i] : [])) : worm.tempo.muscles;
+    else { // from the tuning (T.tempoAt, version 9 on) or trials (sim/_tempo_where.mjs): the same two switched capacitors on other cells. tempoAt: { cells: "muscle" | "command" | "motor", g: switch conductance in units }
+      const pick = { command: /^(AVA|AVB|AVD|PVC)$/, motor: /^(DA|DB|DD|VA|VB|VD|AS)$/ }[tempoAt.cells], list = tempoAt.cells === "none" ? [] : pick ? worm.cells.flatMap((c, i) => (c.kind === "neuron" && pick.test(c.cls) ? [i] : [])) : worm.tempo.muscles;
       const r = tempoAt.scale ?? (pick ? params.kinds.neuron.c_mem / params.kinds.muscle.c_mem : 1), cf = tp.c_fast * r, cs = tp.c_slow * r;
       this.tempo = { ...worm.tempo, muscles: list, g: tempoAt.g ?? tp.g_on_units, full: tp.v_full, kf: G / cf, ks: G / cs, uf: new Float64Array(list.length), us: new Float64Array(list.length) };
       for (const m of list) if (!(pick && tempoAt.scale)) this.gc[m] = G / (G / this.gc[m] - cf);
       if (pick && tempoAt.bare) for (const m of worm.tempo.muscles) this.gc[m] = G / (params.kinds.muscle.c_mem - tp.c_fast); }
     if (parts?.cap) for (let i = 0; i < n; i++) this.gc[i] /= parts.cap[i];
+    if (parts?.tempoF) { const T = this.tempo; T.kfs = Float64Array.from(T.muscles, (m) => T.kf / parts.tempoF[m]); T.kss = Float64Array.from(T.muscles, (m) => T.ks / parts.tempoS[m]); } // per-cell tempo capacitors (JS only so far; WebAssembly and GPU still use one value)
     this.v = Float64Array.from({ length: n }, () => this.rand() * 0.02);
     this.out = new Float64Array(2 * n + 48); this.led = new Float64Array(n); this.I = new Float64Array(n); this.slow = new Float64Array(n);
     this.pads = Object.entries(worm.inputs).map(([name, list]) => ({ name, list, level: 0, hold: worm.hold[name] ?? 0.1 })); this.press = {}; this.lag = 0; this.padVolts = params.slice.pad_on_v - params.supply.vmid;
@@ -229,14 +255,18 @@ export class WormSim {
     const { n, v, out, sp, pre, sg, ga, gb, gg, base, drive, slow, extraG, extraI } = this, tp = this.tempo;
     for (let i = 0; i < n; i++) { let s = drive[i]; const e = sp[i + 1]; for (let k = sp[i]; k < e; k++) s += sg[k] * out[pre[k]]; I[i] = s + slow[i] * base[i] + extraI[i]; g[i] = base[i] + extraG[i]; }
     for (let k = 0; k < gg.length; k++) { I[ga[k]] += gg[k] * v[gb[k]]; I[gb[k]] += gg[k] * v[ga[k]]; }
-    const on1 = (x) => Math.min(1, Math.max(0, out[x] / tp.full)), gf = tp.g * (1 - on1(tp.arousal)), gs = tp.g * on1(tp.serotonin);
+    const on1 = (x) => { const y = (out[x] / tp.full - TEMPO.shift) / (1 - 2 * TEMPO.shift), e = TEMPO.smooth; if (TEMPO.hard) return Math.min(1, Math.max(0, y)); if (TEMPO.form === "exp") { const sp = (z) => (z > 0 ? z + Math.log1p(Math.exp(-z)) : Math.log1p(Math.exp(z))); return e * (sp(y / e) - sp((y - 1) / e)); } return 0.5 * (Math.sqrt(y * y + e * e) - Math.sqrt((y - 1) * (y - 1) + e * e) + 1); }, gf = tp.g * (1 - on1(tp.arousal)), gs = tp.g * on1(tp.serotonin);
     for (let k = 0; k < tp.muscles.length; k++) { const m = tp.muscles[k]; I[m] += gf * uf[k] + gs * us[k]; g[m] += gf + gs; }
     return [gf, gs];
   }
   senses(dt) {
     const food = this.pads.find((p) => p.name === "food"); this.lag += (food.level - this.lag) * (1 - Math.exp(-dt / this.worm.afterTime)); this.extraG.fill(0); this.extraI.fill(0);
     for (const p of this.pads) {
-      if (p.name === "after") p.level = Math.max(0, this.lag - food.level); else { const want = this.press[p.name] ?? 0; p.level += (want - p.level) * (1 - Math.exp(-dt / (want > p.level ? 0.03 : p.hold))); }
+      if (p.name === "after") p.level = padMax0(this.lag - food.level); else if (p.name === "co2rise") { const c = this.pads.find((q) => q.name === "co2"), lv = c ? c.level : 0; this.co2lag = (this.co2lag ?? 0) + (lv - (this.co2lag ?? 0)) * (1 - Math.exp(-dt / this.worm.co2Adapt)); p.level = padMax0(lv - this.co2lag); } else if (PAD.hard) { const want = this.press[p.name] ?? 0, d = want - p.level; p.level += d * (1 - Math.exp(-dt / (d > 0 ? PAD.rise : p.hold))); }
+      else { // the stimulus (22 Dec): an onset starts the receptor's response (rise PAD.rise), a release starts its decay (the sense's hold time); two linear filters, level = their difference
+        const want = this.press[p.name] ?? 0, dw = want - (p.want ?? 0); p.want = want; if (dw > 0) p.on = (p.on ?? 0) + dw; else if (dw < 0) p.off = (p.off ?? 0) - dw; // bookkeeping of the stimulus: onsets and releases are separate events
+        p.x = (p.x ?? 0) + ((p.on ?? 0) - (p.x ?? 0)) * (1 - Math.exp(-dt / PAD.rise)); p.y = (p.y ?? 0) + ((p.off ?? 0) - (p.y ?? 0)) * (1 - Math.exp(-dt / p.hold)); p.level = p.x - p.y;
+        if (p.off > 1e3) { const m = p.off; p.on -= m; p.off -= m; p.x -= m; p.y -= m; } } // keep the numbers small on long runs (an exact shift)
       for (const x of p.list) { this.extraG[x.post] += x.g; this.extraI[x.post] += x.g * this.padVolts * p.level * (x.sign ?? 1); }
     }
     if (this.wanderOn) { // wanderPlan: recorded values instead of random ones, so that SPICE and this model can get the same
@@ -254,10 +284,10 @@ export class WormSim {
     const go = (I, g) => { for (let i = 0; i < n; i++) { const target = I[i] / g[i]; v[i] = target + (t.v0[i] - target) * Math.exp(-dt * g[i] * gc[i]); } if (this.clamp) for (const [i, x] of this.clamp) v[i] = x; }; // clamp: test probe only
     t.v0.set(v);
     const [f0, s0] = this.flows(t.I0, t.g0, tp.uf, tp.us); go(t.I0, t.g0); this.outputs();
-    const charge = (to, u, gx, k1) => { const e = 1 - Math.exp(-dt * gx * k1); for (let k = 0; k < M; k++) { const m = tp.muscles[k]; to[k] = u[k] + ((t.v0[m] + v[m]) / 2 - u[k]) * e; } };
-    charge(t.f, tp.uf, f0, tp.kf); charge(t.s, tp.us, s0, tp.ks);
+    const charge = (to, u, gx, k1, ks) => { const e = 1 - Math.exp(-dt * gx * k1); for (let k = 0; k < M; k++) { const m = tp.muscles[k]; to[k] = u[k] + ((t.v0[m] + v[m]) / 2 - u[k]) * (ks ? 1 - Math.exp(-dt * gx * ks[k]) : e); } };
+    charge(t.f, tp.uf, f0, tp.kf, tp.kfs); charge(t.s, tp.us, s0, tp.ks, tp.kss);
     const [f1, s1] = this.flows(t.I1, t.g1, t.f, t.s); for (let i = 0; i < n; i++) { t.I0[i] = (t.I0[i] + t.I1[i]) / 2; t.g0[i] = (t.g0[i] + t.g1[i]) / 2; }
-    go(t.I0, t.g0); this.outputs(); charge(tp.uf, tp.uf, (f0 + f1) / 2, tp.kf); charge(tp.us, tp.us, (s0 + s1) / 2, tp.ks); this.t += dt; this.feel(dt);
+    go(t.I0, t.g0); this.outputs(); charge(tp.uf, tp.uf, (f0 + f1) / 2, tp.kf, tp.kfs); charge(tp.us, tp.us, (s0 + s1) / 2, tp.ks, tp.kss); this.t += dt; this.feel(dt);
   }
   feel(dt) {
     const { n } = this; if (this.plate && (this.due = (this.due ?? 0) + dt) > 0.0049) { const P = this.plate, b = this.pull(), soft = (x) => { const q = (x / P.limit) * (x / P.limit); return x / Math.sqrt(Math.sqrt(1 + q * q)); }; /* not **: its last digit depends on the version of Node */ for (let r = 0; r < 24; r++) b[r] = P.bend * P.pull * soft(b[r]); P.body.step(b, this.due); this.due = 0; for (let r = 0; r < 24; r++) { const x = P.body.bend[r] / P.bend / 2; this.out[2 * n + r] = x; this.out[2 * n + 24 + r] = -x; } }

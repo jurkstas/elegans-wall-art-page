@@ -6,7 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { buildWorm, WormSim, defaults, parseCsv } from "../sim/worm.mjs";
-import { Body, onPlate } from "../sim/body.mjs"; import { fastSim } from "../sim/fast.mjs";
+import { Body, onPlate } from "../sim/body.mjs"; import { fastSim } from "../sim/fast.mjs"; import { withGut } from "../sim/gut_worm.mjs"; import { BodyLength } from "../sim/body_length.mjs";
 import { PANEL, layout, outline, wiring, bodyCurve, crawler, follower } from "./layout.mjs";
 
 const $ = (s) => document.querySelector(s);
@@ -18,10 +18,12 @@ const roleOf = (c) => (c.kind === "neuron" ? (ROLE[c.role] ? c.role : "other") :
 try {
   const [cells, links, params, cal, tuning] = await Promise.all([get("../data/cells.csv", "text"), get("../data/connections.csv", "text"), get("../sim/params.json", "json"), get("../sim/out/calibration.json", "json"), get("../sim/published.json", "json")]); // the version the page runs, with its plate (sim/published.json)
   const extra = ["localhost", "127.0.0.1"].includes(location.hostname) && !BARE && document.body.dataset.copy === undefined ? await (await import(new URL("./panel.mjs", import.meta.url))).choose(tuning) : null;
-  start(parseCsv(cells), parseCsv(links), params, cal, { ...defaults(), ...(extra?.tuning ?? tuning.tuning) }, extra ? extra.plate : tuning.plate, await engine()); extra?.show(window.worm);
+  start(parseCsv(cells), parseCsv(links), params, cal, { ...defaults(), ...(extra?.tuning ?? tuning.tuning) }, extra ? extra.plate : tuning.plate, await gutted(await engine())); extra?.show(window.worm);
   if (!extra && !BARE) { const log = await (await import("./log.mjs")).startLog(window.worm, { name: `version ${tuning.version}`, seed: window.worm.seed, step: window.worm.dt(), plate: tuning.plate, noSave: true }), b = Object.assign(document.createElement("button"), { textContent: "Log", title: "What the worm does, as it happens" }); b.ariaPressed = log.open; b.onclick = () => (b.ariaPressed = log.toggle()); document.querySelector("#bar")?.insertBefore(b, document.querySelector("#about-open")); }
 } catch (e) { $("#error").textContent = e.message; throw e; }
 
+async function gutted(Sim) { const on = !BARE && new URLSearchParams(location.search).get("gut") !== "off"; // on everywhere since the goal passed (23 Dec); ?gut=off for the plain worm
+ return on ? withGut(Sim) : Sim; }
 async function engine() { if (new URLSearchParams(location.search).get("sim") === "js") return WormSim; try { return fastSim(await WebAssembly.compile(await get("../sim/fast/step.wasm", "arrayBuffer"))); } catch { return WormSim; } }
 
 function start(cells, links, params, cal, T, plate, Sim) {
@@ -70,6 +72,25 @@ function start(cells, links, params, cal, T, plate, Sim) {
   const strips = white(many(bars, unit, lamp(), (i, d) => { const p = pos.get(cells[i].cell); d.position.set(p.x, p.y, 0.8); d.scale.set(p.w, p.h, 1.4); }));
   { const a = PANEL.anatomy, up = [], down = []; for (let i = 0; i <= 160; i++) { const u = i / 160, x = a.x0 + u * (a.x1 - a.x0), h = a.half * outline(u) + 1.5; up.push(new THREE.Vector3(x, a.y + h, 0.1)); down.unshift(new THREE.Vector3(x, a.y - h, 0.1)); } scene.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([...up, ...down]), new THREE.LineBasicMaterial({ color: "#6b5730" }))); }
 
+  const gut = sim.gutS ? (() => {
+    const R = sim.G.rings, x0 = -100, x1 = 238, y = 158, w = (x1 - x0) / R, ring = new THREE.Color("#ff4f8b"), food = new THREE.Color("#c8a040");
+    const rings = white(many([...Array(R).keys()], unit, lamp(), (k, d) => { d.position.set(x0 + (k + 0.5) * w, y, 0.15); d.scale.set(w - 1.2, 13, 0.3); }));
+    const fill = white(many([...Array(R).keys()], unit, lamp(), (k, d) => { d.position.set(x0 + (k + 0.5) * w, y, 0.3); d.scale.set(w - 5, 1, 0.3); }));
+    return { R, x0, x1, w, y, rings, fill, ring, food, p: { was: false, before: 0 } };
+  })() : null;
+  const gutLight = () => {
+    if (!gut) return; const X = sim.gutS.x;
+    for (let k = 0; k < gut.R; k++) {
+      paint(gut.rings, k, gut.ring, 1.6 * sim.gutAct(`gut${k + 1}.v`), 0.04);
+      const q = Math.min(1, Math.max(0, X[`q${k + 1}`] / 0.08)); paint(gut.fill, k, gut.food, 0.25 + 1.2 * q, 0);
+      dummy.position.set(gut.x0 + (k + 0.5) * gut.w, gut.y, 0.3); dummy.rotation.set(0, 0, 0); dummy.scale.set(gut.w - 5, Math.max(0.05, 11 * q), 0.3); dummy.updateMatrix(); gut.fill.setMatrixAt(k, dummy.matrix);
+    }
+    const P = gut.p, open = (X.anus ?? 0) > sim.G.anus_at, back = X[`q${gut.R}`]; if (open && !P.was) { P.before = back; P.mark = null; }
+    if (open && P.before - back > 0.0005) { if (!P.mark) { const c = Math.cos(path.heading), q = Math.sin(path.heading), N = body.N; P.mark = { x: wrap(path.x + c * body.x[N] - q * body.y[N]), y: wrap(path.y + q * body.x[N] + c * body.y[N]), r: 0 }; marks.push(P.mark); if (marks.length > 3000) marks.shift(); } P.mark.r = 3 + 60 * Math.sqrt(P.before - back); }
+    P.was = open;
+    gut.rings.instanceColor.needsUpdate = gut.fill.instanceColor.needsUpdate = gut.fill.instanceMatrix.needsUpdate = true;
+  };
+
   const names = (() => {
     const W = 128, H = 32, across = 16, down = Math.ceil(n / across), c = document.createElement("canvas"); c.width = W * across; c.height = H * down; const p = c.getContext("2d"); p.fillStyle = "#c9c6bc"; p.font = "600 24px system-ui, sans-serif"; p.textAlign = "center"; p.textBaseline = "middle";
     const at = [], uv = [], index = []; cells.forEach((x, i) => {
@@ -84,15 +105,38 @@ function start(cells, links, params, cal, T, plate, Sim) {
   picture.width = S.w; picture.height = S.h; const pen = picture.getContext("2d"), glass = new THREE.CanvasTexture(picture); glass.colorSpace = THREE.SRGBColorSpace; glass.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const bezel = new THREE.Mesh(new THREE.BoxGeometry(S.w * S.mm + 2 * S.frame, S.h * S.mm + 2 * S.frame, 4), std({ color: "#1b1d20", roughness: 0.6 })); bezel.position.set(S.x, S.y, 2);
   const shown = new THREE.Mesh(new THREE.PlaneGeometry(S.w * S.mm, S.h * S.mm), new THREE.MeshBasicMaterial({ map: glass, toneMapped: false })); shown.position.set(S.x, S.y, 4.05); scene.add(bezel, shown);
+  const marks = []; // what left the gut, fixed in the world (the last 3000)
+  const MM = PANEL.crawl.length, L = 15 * MM, NC = 150, CELL = L / NC, EAT = 0.5, DISH = new URLSearchParams(location.search).get("dish") !== "off";
+  const lawn = new Float32Array(NC * NC); for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) { const x = (i + 0.5) * CELL - L / 2, y = L / 2 - (j + 0.5) * CELL; lawn[j * NC + i] = 1 / (1 + Math.exp((Math.hypot(x, y) - 5 * MM) / (0.05 * MM))); }
+  const lawnPic = document.createElement("canvas"); lawnPic.width = lawnPic.height = NC; const lawnPen = lawnPic.getContext("2d"), lawnImg = lawnPen.createImageData(NC, NC); let lawnDue = 0;
+  const paintLawn = () => { for (let k = 0; k < NC * NC; k++) { const f = lawn[k]; lawnImg.data.set([150, 140, 70, Math.round(200 * f)], 4 * k); } lawnPen.putImageData(lawnImg, 0, 0); }; paintLawn();
+  const wrap = (v) => v - L * Math.floor((v + L / 2) / L); // into -L/2 .. L/2
+  const around = (x, y) => { const u = (wrap(x) + L / 2) / CELL - 0.5, v = (L / 2 - wrap(y)) / CELL - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, at = (p, q) => ((q + NC) % NC) * NC + ((p + NC) % NC);
+    return [[at(i, j), (1 - a) * (1 - b)], [at(i + 1, j), a * (1 - b)], [at(i, j + 1), (1 - a) * b], [at(i + 1, j + 1), a * b]]; };
+  const mouth = () => { const c = Math.cos(path.heading), q = Math.sin(path.heading); return [path.x + c * body.x[0] - q * body.y[0], path.y + q * body.x[0] + c * body.y[0]]; };
+  const foodAt = () => { const [x, y] = mouth(); let f = 0; for (const [k, w] of around(x, y)) f += w * lawn[k]; return f; };
+  function dishStep(dt) { // keep the worm in the dish, and eat
+    for (const k of ["x", "y"]) { const v = wrap(path[k]); if (v !== path[k]) { eye[k] += v - path[k]; path[k] = v; } }
+    const [x, y] = mouth(), pump = Math.max(0, sim.throat()); for (const [k, w] of around(x, y)) lawn[k] -= w * EAT * pump * lawn[k] * dt;
+    if ((lawnDue += dt) > 0.5) { lawnDue = 0; paintLawn(); }
+  }
+  let zoom = 1; const ZOOMS = [S.h / (15 * PANEL.crawl.length), 0.25, 0.5, 1, 2, 4]; // the first shows the whole 15 mm dish, held still (no wrapped copies): the zoom stops there
   function draw() {
-    const c = Math.cos(path.heading), q = Math.sin(path.heading), w = S.w / 2, h = S.h / 2, wx = path.x - eye.x, wy = path.y - eye.y, disc = (x, y, R) => { pen.moveTo(w + x + R, h - y); pen.arc(w + x, h - y, R, 0, 2 * Math.PI); };
+    const whole = DISH && zoom === ZOOMS[0], E = whole ? { x: 0, y: 0 } : eye; // the whole dish: the view holds still on its middle
+    const c = Math.cos(path.heading), q = Math.sin(path.heading), w = S.w / 2, h = S.h / 2, wx = path.x - E.x, wy = path.y - E.y, disc = (x, y, R) => { pen.moveTo(w + x + R, h - y); pen.arc(w + x, h - y, R, 0, 2 * Math.PI); };
     const blob = (colour, more) => { pen.fillStyle = colour; pen.beginPath(); for (let k = 0; k <= body.N; k++) disc(wx + c * body.x[k] - q * body.y[k], wy + q * body.x[k] + c * body.y[k], F.half * outline(Math.min(0.999, Math.max(0.001, k / body.N))) + more); pen.fill(); };
-    pen.fillStyle = "#0b0a08"; pen.fillRect(0, 0, S.w, S.h);
-    if (ground) { // dots fixed in the world, seen from the moving worm
+    pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = "#0b0a08"; pen.fillRect(0, 0, S.w, S.h);
+    pen.setTransform(zoom, 0, 0, zoom, w * (1 - zoom), h * (1 - zoom)); const vw = w / zoom, vh = h / zoom; // zoom about the middle of the screen; vw, vh: half the view in world pixels
+    if (ground && zoom >= 0.25) { // dots fixed in the world, seen from the moving worm
       const rise = G.spacing / 2; pen.fillStyle = "#6e5c40"; pen.beginPath();
-      for (let b = Math.floor((eye.y - h) / rise); b * rise <= eye.y + h + rise; b++) for (let a = Math.floor((eye.x - w) / G.spacing) - 1; a * G.spacing <= eye.x + w + G.spacing; a++) disc((a + (b & 1) / 2) * G.spacing - eye.x, b * rise - eye.y, G.dot);
+      for (let b = Math.floor((E.y - vh) / rise); b * rise <= E.y + vh + rise; b++) for (let a = Math.floor((E.x - vw) / G.spacing) - 1; a * G.spacing <= E.x + vw + G.spacing; a++) disc((a + (b & 1) / 2) * G.spacing - E.x, b * rise - E.y, G.dot);
       pen.fill(); blob("#0b0a08", G.clear);
     }
+    if (DISH) { // the lawn and the dish's edges, drawn in each of the nearby copies of the dish (it wraps)
+      pen.imageSmoothingEnabled = true; const sx = Math.round(E.x / L), sy = Math.round(E.y / L), n = whole ? 0 : 1;
+      for (let a = sx - n; a <= sx + n; a++) for (let b = sy - n; b <= sy + n; b++) { const X = w + a * L - L / 2 - E.x, Y = h - (b * L + L / 2 - E.y); pen.drawImage(lawnPic, X, Y, L, L); pen.strokeStyle = "#3a3020"; pen.lineWidth = 2 / zoom; pen.strokeRect(X, Y, L, L); }
+    }
+    pen.fillStyle = "#8a5a2b"; pen.beginPath(); for (const m of marks) { const dx = wrap(m.x - E.x), dy = wrap(m.y - E.y); if (Math.abs(dx) < vw + 50 && Math.abs(dy) < vh + 50) disc(dx, dy, m.r); } pen.fill();
     blob("#ffdca6", 0); glass.needsUpdate = true;
   }
   let ground = new URLSearchParams(location.search).get("ground") !== "off";
@@ -103,6 +147,7 @@ function start(cells, links, params, cal, T, plate, Sim) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(PANEL.padR, PANEL.padR, 0.5, 48), gold.clone()); m.rotation.x = Math.PI / 2; m.name = name;
     pads[name] = { m, p, label: text(p.label, 8, p.x + PANEL.padR + 3, PANEL.padY) }; m.visible = !BARE; m.position.set(p.x, PANEL.padY, 0.3); scene.add(m);
   }
+  if (gut && !BARE) text("GUT", 5, gut.x0 + gut.R * gut.w + 1, gut.y + 9);
   const states = PANEL.states.filter((s) => (s.side || s.slide ? plate?.[2] === "circuit" : s.node || !BARE)).map((s) => ({ ...s, i: worm.nodes.findIndex((x) => x.name === s.node), from: sim.pads.find((p) => p.name === s.pad) })), amber = new THREE.Color(ROLE.state);
   const lights = white(many(states, new THREE.CylinderGeometry(1.9, 1.9, 0.8, 24), lamp(), (s, d) => { d.position.set(s.x, s.y, 0.5); d.rotation.x = Math.PI / 2; d.scale.setScalar(s.r ?? 1); })); for (const s of states) if (s.label) text(s.label, 5, s.x + (s.dx ?? 3), s.y);
   const part = (x) => Math.min(1, Math.max(0, x)), charge = (s, led) => (s.side ? part((s.side * sim.plate.body.bend[s.row]) / PANEL.crawl.bend) : s.slide ? part((-s.slide * sim.plate.body.V) / 0.9) : s.node ? led[s.i] / peak[s.i] : Math.min(1, s.from.level));
@@ -126,6 +171,8 @@ function start(cells, links, params, cal, T, plate, Sim) {
 
   const setGround = (on) => { ground = on; $("[data-ground]")?.setAttribute("aria-pressed", on); }; setGround(ground);
   $("[data-ground]")?.addEventListener("click", () => setGround(!ground));
+  const setZoom = (z) => { zoom = z; const el = $("[data-zoom-label]"); if (el) el.textContent = DISH && z === ZOOMS[0] ? "whole dish 15 mm" : `screen ${(S.w / PANEL.crawl.length / z).toFixed(z < 0.5 ? 0 : 1)} mm`; }; setZoom(1);
+  for (const b of document.querySelectorAll("[data-zoom]")) b.addEventListener("click", () => { const k = ZOOMS.indexOf(zoom) + +b.dataset.zoom; if (k >= 0 && k < ZOOMS.length) setZoom(ZOOMS[k]); });
 
   const held = {}, touch = (name, on) => { held[name] = on ? 1 : 0; const b = $(`[data-pad=${name}]`); b?.classList.toggle("on", !!on); pads[name].m.material.emissive.set(on ? "#6b4a10" : "#000000"); };
   const down = (name) => touch(name, $(`[data-pad=${name}]`).dataset.toggle === undefined ? 1 : !held[name]);
@@ -140,14 +187,19 @@ function start(cells, links, params, cal, T, plate, Sim) {
   function light() {
     const led = sim.leds(); for (let i = 0; i < n; i++) bright[i] = led[i] / peak[i]; sim.bend(bend);
     round.forEach((i, k) => paint(dots, k, colour[i], 4.5 * bright[i], 0.07)); bars.forEach((i, k) => paint(strips, k, colour[i], 2.6 * bright[i], 0.05));
-    states.forEach((s, k) => paint(lights, k, amber, 4 * charge(s, led), 0.07)); body.update(bend); draw();
+    states.forEach((s, k) => paint(lights, k, amber, 4 * charge(s, led), 0.07)); gutLight(); body.update(bend, len?.short); draw();
     for (const m of [dots, strips, lights]) m.instanceColor.needsUpdate = true;
   }
   let hear = null, beat = 0;
-  const advance = (steps) => { for (let i = 0; i < steps; i++) { sim.step(DT); if ((since += DT) > 0.0099) { eye.follow(path.move(body.update(sim.bend(bend)), since), since); since = 0; if (hear && ++beat % 4 === 0) hear(sim); } } };
+  const len = sim.gutS ? new BodyLength(sim) : null; // body shortening (goal G4; local page with the gut only)
+  const advance = (steps) => { for (let i = 0; i < steps; i++) { sim.step(DT); len?.update(DT); if ((since += DT) > 0.0099) { eye.follow(path.move(body.update(sim.bend(bend), len?.short), since), since); if (DISH) { dishStep(since); sim.press = { ...held, food: Math.max(held.food ?? 0, foodAt()) }; } since = 0; if (hear && ++beat % 4 === 0) hear(sim); } } };
   let last = performance.now(), load = 0, slow = 16;
+  const SPEED = [0.25, 0.5, 1, 2, 4, 8, 16]; let speedAt = 2;
+  const showSpeed = () => { const el = $("[data-speed-label]"); if (el) el.textContent = `speed ${SPEED[speedAt] < 1 ? "1/" + 1 / SPEED[speedAt] : SPEED[speedAt]}×`; const up = $('[data-speed="1"]'); if (up) up.disabled = speedAt === SPEED.length - 1 || SPEED[speedAt + 1] * Math.max(load, 0.01) > 0.7; };
+  for (const b of document.querySelectorAll("[data-speed]")) b.addEventListener("click", () => { const k = speedAt + +b.dataset.speed; if (k >= 0 && k < SPEED.length && (k < speedAt || SPEED[k] * Math.max(load, 0.01) <= 0.7)) speedAt = k; showSpeed(); });
+  setInterval(() => { if (speedAt > 2 && SPEED[speedAt] * load > 0.9) speedAt--; showSpeed(); }, 2000); // too slow a device for this speed: step down
   renderer.setAnimationLoop((now) => {
-    sim.press = held; const gap = now - last, steps = Math.round(Math.min(gap / 1000, 0.1) / DT), t0 = performance.now(); last = now; advance(steps);
+    if (!DISH) sim.press = held; const gap = now - last, steps = Math.round((Math.min(gap / 1000, 0.1) * SPEED[speedAt]) / DT), t0 = performance.now(); last = now; advance(steps);
     if (steps > 4 && gap < 500) { load += ((performance.now() - t0) / (steps * DT * 1000) - load) * 0.03; slow += (gap - slow) * 0.03; if (load > 0.35) DT = 4e-3; if (slow > 40 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); composer.setPixelRatio(1); frame(); slow = 16; } }
     light(); keep(); fade(); composer.render();
   });
