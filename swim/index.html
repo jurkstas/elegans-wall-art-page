@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, noimageindex">
+<title>Swimming: our worm beside real ones</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#08090b; --ink:#e8e6df; --dim:#a3a5a5; --line:#2a2e33; --field:#15181c; --edge:#3a3f46; --real:#e8e6df; --now:#e59a4c; --quick:#5fb3e6; }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:10px 16px; display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
+  h1 { font-size:17px; margin:0 12px 0 0; font-weight:600; } h2 { font-size:16px; margin:26px 0 4px; } h3 { font-size:14px; margin:0; font-weight:600; } p { margin:0 0 8px; max-width:78ch; } .dim { color:var(--dim); } .small { font-size:13px; }
+  main { padding:14px 16px 40px; max-width:1240px; margin:auto; } button, select { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--edge); border-radius:4px; padding:6px 11px; cursor:pointer; } button:hover, select:hover { border-color:var(--ink); }
+  [aria-pressed=true] { background:var(--ink); color:#101214; } :focus-visible { outline:2px solid #4aa3ff; outline-offset:2px; }
+  .three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; } .two { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; } canvas { display:block; width:100%; } .worm { aspect-ratio:1.25; background:#0d0f12; border-radius:4px; } .six { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-top:6px; } .mini { aspect-ratio:1.25; background:#0d0f12; border-radius:4px; } .six .small { overflow-wrap:anywhere; line-height:1.3; margin-top:3px; }
+  .map { height:84px; margin-top:6px; }
+  .who { border-top:3px solid var(--c); padding-top:6px; } svg { width:100%; height:auto; display:block; } svg text { fill:var(--dim); font:12px system-ui; } .axis { stroke:var(--edge); } .grid { stroke:#1c2025; }
+  table { border-collapse:collapse; font-size:14px; } th, td { text-align:left; padding:5px 18px 5px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; } th { color:var(--dim); font-weight:500; } .wide { overflow-x:auto; }
+  .key { display:flex; flex-wrap:wrap; gap:4px 18px; font-size:13px; margin:2px 0 6px; } .key i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+  @media (max-width:760px) { .three, .two { grid-template-columns:minmax(0,1fr); } .worm { aspect-ratio:1.9; } .six { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+<meta name="referrer" content="no-referrer"><meta name="portal-root" content=".."><meta name="portal-page" content="swim"><link rel="stylesheet" href="../portal/nav.css"></head>
+<body>
+<header><h1>Swimming: our worm beside real ones</h1>
+  <button data-gait="swim" aria-pressed="true">Swimming</button><button data-gait="crawl" aria-pressed="false">Crawling</button>
+  <button id="pause" aria-pressed="false">Pause</button><label>Speed <select id="speed"><option>0.25</option><option selected>0.5</option><option>1</option></select></label><span id="time" class="dim"></span></header>
+<main>
+<div class="three" id="worms"></div>
+<p class="small dim" style="margin-top:8px">The dot is the head. Only the shape is shown: the recordings hold the bends but not the place of the worm, so all three are held at the middle. Strips: bends over 6 seconds, head on top, the two colours are the two sides; stripes that lean show a wave running back, upright ones that the body bends at once.</p>
+<h2>Laid over each other</h2>
+<p>One beat, slowed so that all beats last equally long. Each of ours is only turned and shifted onto the real worm, never stretched. The gap is the distance between the two middle lines, in % of the body length.</p>
+<div class="two" id="over"></div><div class="wide"><table id="fit"></table></div>
+<p class="small dim" style="margin-top:6px">"Closest posture": for each real posture, the nearest one among 8 other runs, whatever the moment. Real worms were recorded at 10 places; ours is read at the same 10, then both are drawn with 24. Rebuilding finer recordings (49 points) from 10 is off by 0.9 %.</p>
+<h2>More worms</h2><p class="dim small">Six real recordings from the slowest to the fastest with a clear beat, and six other worms of ours (the middle one of 3 boards each).</p>
+<h3>Real</h3><div class="six" id="moreReal"></div><h3 style="margin-top:12px">Ours</h3><div class="six" id="moreOurs"></div>
+<h2>In numbers</h2><div class="wide"><table id="table"></table></div>
+<div class="two"><div><h2>Each recording: how fast, and how many waves on the body</h2><div class="key" data-key></div><div id="scatter"></div><p class="small dim">Filled: swimming. Open: crawling. Recordings without a clear beat are left out here, not in the table.</p></div>
+<div><h2 id="sizeTitle"></h2><div class="key" data-key></div><div id="size"></div><p class="small dim">Band: the middle half of the real recordings.</p></div></div>
+<div class="two"><div><h2 id="lateTitle"></h2><div class="key" data-key></div><div id="late"></div><p class="small dim">Below 0: this place bends earlier than the middle of the body. A steep line is a short wave.</p></div>
+<div><h2>What this shows</h2>
+<p><b>Water makes real worms almost four times faster,</b> 0.40 to 1.54 beats a second. Our start worm gets only 1.3 times faster, with the same wave on its body: its own slow muscles hold the pace, not the load.</p>
+<p><b>The new worm changes its gait.</b> 0.54 beats a second and 1.25 waves on agar, 1.47 and 0.63 in water. In thicker and thicker liquids, on which it was never tuned, it goes from one to the other by degrees.</p>
+<p><b>It pays with its crawl.</b> In water its curves lie nearer to real ones (7.2 % apart, before 9.2; two real worms 6.8), on agar further off (7.3 %, before 5.0). It crawls too fast, with too little delay in the front of the body, and slows less on food. It is not a replacement for the start worm.</p>
+<p><b>Both are far too regular,</b> and bend in lumps along the body where real worms fade smoothly from head to tail.</p>
+<p><b>The head leads, with a sharper bend,</b> in real worms and in ours.</p></div></div>
+<h2>Where it comes from</h2>
+<p class="small">Real worms: adults, normal strain N2, Hassinan and others 2024, <a href="https://doi.org/10.5061/dryad.stqjq2c8p" style="color:inherit">doi 10.5061/dryad.stqjq2c8p</a>, CC0. Bends at 10 places, 14 or 60 pictures a second. Ours: worms 46109-pvp-oneway (start) and swim-and-crawl (new), C#, 8 boards (200001 to 200008), 40 s each, in real water (0.001 Pa s). Shown is the recording nearest to the middle of its group. Data: <code>tools/swim_page.py</code>. All numbers measured in the same way for all.</p>
+</main>
+<script type="module">
+const D = await (await fetch("./swim.json")).json(), FIT = await (await fetch("./swim-fit.json")).json(), $ = (s) => document.querySelector(s);
+const WHO = { real: ["Real worm", "--real"], now: ["Our start worm", "--now"], quick: ["Our new worm, tuned for both gaits", "--quick"] };
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim(), group = (who, gait) => D.groups.find((g) => g.who === who && g.gait === gait);
+let gait = "swim", at = 0, running = !matchMedia("(prefers-reduced-motion: reduce)").matches, last = performance.now();
+$("#worms").innerHTML = Object.entries(WHO).map(([w, [n, c]]) => `<section class="who" style="--c:var(${c})"><h3>${n}</h3><div class="small dim" id="sub-${w}"></div><canvas class="worm" id="worm-${w}" role="img" aria-label="${n}, moving"></canvas><canvas class="map" id="map-${w}" role="img" aria-label="Bends over time, ${n}"></canvas></section>`).join("");
+for (const k of document.querySelectorAll("[data-key]")) k.innerHTML = Object.values(WHO).map(([n, c]) => `<span><i style="background:var(${c})"></i>${n}</span>`).join("");
+$("#over").innerHTML = ["now", "quick"].map((w) => `<section><h3 id="overTitle-${w}"></h3><canvas class="worm" style="aspect-ratio:1.9" id="over-${w}" role="img" aria-label="${WHO[w][0]} laid over a real worm"></canvas></section>`).join("");
+let turn = 0;
+function body(g, p, w, h, s, colour, thick = 1) { g.lineCap = g.lineJoin = "round"; g.strokeStyle = colour; const n = p.length - 1;
+  for (let k = 1; k <= n; k++) { const u = (k - 0.5) / n; g.lineWidth = thick * s * 0.075 * Math.min(1, 0.45 + 4 * u, 0.12 + 2.2 * (1 - u)); g.beginPath(); g.moveTo(w / 2 + p[k - 1][0] * s, h / 2 + p[k - 1][1] * s); g.lineTo(w / 2 + p[k][0] * s, h / 2 + p[k][1] * s); g.stroke(); }
+  g.fillStyle = "#c03a3a"; g.beginPath(); g.arc(w / 2 + p[0][0] * s, h / 2 + p[0][1] * s, s * 0.013, 0, 7); g.fill(); }
+const between = (a, b, t) => a.map((v, k) => v * (1 - t) + b[k] * t);
+function drawMore() {
+  const f = at * 25, i = Math.floor(f) % 499, t = f - Math.floor(f);
+  for (const [who, colour] of [["real", "--real"], ["ours", "--now"]]) D.more[gait][who].forEach((r, j) => { const [g, w, h] = fit($(`#mini-${who}-${j}`)); body(g, shape(between(r.film[i], r.film[i + 1], t)), w, h, Math.min(w * 0.86, h * 1.1), css(colour)); });
+  const F = FIT[gait].film, n = F.real.length, u = turn % n, a = Math.floor(u), b = (a + 1) % n, mix = (x) => x[a].map((q, k) => [q[0] * (1 - u + a) + x[b][k][0] * (u - a), q[1] * (1 - u + a) + x[b][k][1] * (u - a)]);
+  for (const w of ["now", "quick"]) { const [g, cw, h] = fit($("#over-" + w)), s = Math.min(cw * 0.8, h * 1.25); if (b === 0) { body(g, F.real[a], cw, h, s, css("--real")); body(g, F[w][a], cw, h, s, css(WHO[w][1]), 0.4); } else { body(g, mix(F.real), cw, h, s, css("--real")); body(g, mix(F[w]), cw, h, s, css(WHO[w][1]), 0.4); } }
+}
+function fit(c) { const r = devicePixelRatio || 1, w = Math.round(c.clientWidth * r), h = Math.round(c.clientHeight * r); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const g = c.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); return [g, c.clientWidth, c.clientHeight]; }
+function shape(b) { // middle line from bends, mean direction to the left, middle at 0
+  const n = b.length, a = [0]; for (const k of b) a.push(a.at(-1) + k / n); const m = a.reduce((x, y) => x + y) / a.length; let x = 0, y = 0; const p = [[0, 0]];
+  for (let i = 0; i < n; i++) { const d = (a[i] + a[i + 1]) / 2 - m; p.push([x += Math.cos(d) / n, y += Math.sin(d) / n]); }
+  const cx = p.reduce((s, q) => s + q[0], 0) / p.length, cy = p.reduce((s, q) => s + q[1], 0) / p.length; return p.map(([u, v]) => [u - cx, v - cy]); }
+function draw() {
+  const f = at * 25, i = Math.floor(f) % 499, t = f - Math.floor(f);
+  for (const who in WHO) {
+    const film = group(who, gait).film, b = film[i].map((v, k) => v * (1 - t) + film[i + 1][k] * t), p = shape(b), [g, w, h] = fit($("#worm-" + who)), s = Math.min(w * 0.86, h * 1.15);
+    g.lineCap = g.lineJoin = "round"; g.strokeStyle = css(WHO[who][1]);
+    for (let k = 1; k < p.length; k++) { const u = (k - 0.5) / 24; g.lineWidth = s * 0.075 * Math.min(1, 0.45 + 4 * u, 0.12 + 2.2 * (1 - u)); g.beginPath(); g.moveTo(w / 2 + p[k - 1][0] * s, h / 2 + p[k - 1][1] * s); g.lineTo(w / 2 + p[k][0] * s, h / 2 + p[k][1] * s); g.stroke(); }
+    g.fillStyle = "#c03a3a"; g.beginPath(); g.arc(w / 2 + p[0][0] * s, h / 2 + p[0][1] * s, s * 0.013, 0, 7); g.fill();
+    const [m, mw, mh] = fit($("#map-" + who)), from = Math.max(0, Math.min(350, i - 75));
+    for (let c = 0; c < 150; c++) for (let r = 0; r < 24; r++) { const v = Math.max(-1, Math.min(1, film[from + c][r] / 9)); m.fillStyle = v > 0 ? `rgba(229,154,76,${v})` : `rgba(95,179,230,${-v})`; m.fillRect(c * mw / 150, r * mh / 24, mw / 150 + 0.6, mh / 24 + 0.6); }
+    m.fillStyle = "#fff"; m.fillRect((i - from) * mw / 150, 0, 1.5, mh);
+  }
+  drawMore();
+  $("#time").textContent = `${at.toFixed(1)} of 20 s`;
+}
+const W = 560, H = 300, L = 46, B = 38;
+function plot(x, y, xl, yl, body) { const X = (v) => L + (v - x[0]) / (x.at(-1) - x[0]) * (W - L - 12), Y = (v) => H - B - (v - y[0]) / (y.at(-1) - y[0]) * (H - B - 12);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${yl} against ${xl}">` + y.map((v) => `<line class="grid" x1="${L}" x2="${W - 12}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 7}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join("") + x.map((v) => `<text x="${X(v)}" y="${H - B + 17}" text-anchor="middle">${v}</text>`).join("") + `<line class="axis" x1="${L}" x2="${W - 12}" y1="${H - B}" y2="${H - B}"/><text x="${(L + W) / 2}" y="${H - 4}" text-anchor="middle">${xl}</text><text x="12" y="${(H - B) / 2}" text-anchor="middle" transform="rotate(-90 12 ${(H - B) / 2})">${yl}</text>${body(X, Y)}</svg>`; }
+const path = (v, X, Y) => v.map((q, i) => `${i ? "L" : "M"}${X(D.places[i]).toFixed(1)} ${Y(q).toFixed(1)}`).join("");
+function still() {
+  const word = gait === "swim" ? "swimming" : "crawling";
+  for (const who in WHO) { const g = group(who, gait); $("#sub-" + who).textContent = `${g.middle[0].toFixed(2)} beats a second, ${g.middle[2].toFixed(2)} waves on the body (middle of ${g.runs.length})`; }
+  for (const who of ["real", "ours"]) $(who === "real" ? "#moreReal" : "#moreOurs").innerHTML = D.more[gait][who].map((q, j) => `<div><canvas class="mini" id="mini-${who}-${j}" role="img" aria-label="${q.name}"></canvas><div class="small">${q.hz.toFixed(2)} a second${q.share > 0.3 ? `, ${q.waves.toFixed(2)} waves` : ", no clear beat"}</div><div class="small dim">${q.name}</div></div>`).join("");
+  for (const w of ["now", "quick"]) $("#overTitle-" + w).textContent = `${WHO[w][0]} on a real one: this pair ${FIT[gait].fit[w].shown.toFixed(1)} % apart`;
+  $("#fit").innerHTML = "<tr><th>Gap to real worms, middle of all recordings</th><th>Over one beat: crawling</th><th>swimming</th><th>Closest posture: crawling</th><th>swimming</th></tr>" + [["real", "Other real worms (the yardstick)"], ["now", WHO.now[0]], ["quick", WHO.quick[0]]].map(([w, n]) => `<tr><td>${n}</td>${["step", "nearest"].map((k) => ["crawl", "swim"].map((q) => `<td>${FIT[q].fit[w][k].toFixed(1)} %</td>`).join("")).join("")}</tr>`).join("") + `<tr><td class="dim">A straight, stiff line</td><td>${FIT.crawl.fit.straight.toFixed(1)} %</td><td>${FIT.swim.fit.straight.toFixed(1)} %</td><td></td><td></td></tr>`;
+  $("#table").innerHTML = "<tr><th></th><th>Beats a second: crawling</th><th>swimming</th><th>times faster in water</th><th>Waves on the body: crawling</th><th>swimming</th><th>Bend size: crawling</th><th>swimming</th></tr>" + Object.entries(WHO).map(([w, [n]]) => { const c = group(w, "crawl").middle, s = group(w, "swim").middle; return `<tr><td>${n}</td><td>${c[0].toFixed(2)}</td><td>${s[0].toFixed(2)}</td><td>${(s[0] / c[0]).toFixed(1)}</td><td>${c[2].toFixed(2)}</td><td>${s[2].toFixed(2)}</td><td>${c[1].toFixed(1)}</td><td>${s[1].toFixed(1)}</td></tr>`; }).join("");
+  $("#scatter").innerHTML = plot([0, 0.5, 1, 1.5, 2, 2.5], [0, 0.5, 1, 1.5, 2], "beats a second", "waves on the body", (X, Y) => D.groups.map((g) => g.runs.filter((r) => r.share > 0.3 && r.waves > 0).map((r) => `<circle cx="${X(r.hz)}" cy="${Y(r.waves)}" r="4.5" stroke="var(${WHO[g.who][1]})" stroke-width="1.5" fill="${g.gait === "swim" ? `var(${WHO[g.who][1]})` : "none"}" fill-opacity=".65"><title>${r.name}: ${r.hz} a second, ${r.waves} waves</title></circle>`).join("")).join(""));
+  $("#sizeTitle").textContent = `How sharply each place bends, ${word}`; $("#lateTitle").textContent = `When each place bends, ${word}`;
+  $("#size").innerHTML = plot([0, 0.25, 0.5, 0.75, 1], [0, 2, 4, 6, 8], "place on the body, 0 head to 1 tail", "bend, radians per body length", (X, Y) => { const r = group("real", gait).profile; return `<path d="${path(r.low, X, Y)}${[...r.high].map((q, i) => [q, i]).reverse().map(([q, i]) => `L${X(D.places[i])} ${Y(q)}`).join("")}Z" fill="var(--real)" opacity=".16"/>` + lines("size", X, Y); });
+  $("#late").innerHTML = plot([0, 0.25, 0.5, 0.75, 1], [-1, -0.5, 0, 0.5, 1, 1.5], "place on the body, 0 head to 1 tail", "beats later than the middle", (X, Y) => lines("late", X, Y));
+}
+const lines = (k, X, Y) => Object.entries(WHO).map(([w, [n, c]]) => `<path d="${path(group(w, gait).profile[k], X, Y)}" fill="none" stroke="var(${c})" stroke-width="2.2"${w === "now" ? ' stroke-dasharray="7 4"' : w === "quick" ? ' stroke-dasharray="2 3"' : ""}><title>${n}</title></path>`).join("");
+for (const b of document.querySelectorAll("[data-gait]")) b.onclick = () => { gait = b.dataset.gait; for (const o of document.querySelectorAll("[data-gait]")) o.setAttribute("aria-pressed", o === b); still(); draw(); };
+$("#pause").onclick = () => { running = !running; $("#pause").setAttribute("aria-pressed", !running); }; $("#pause").setAttribute("aria-pressed", !running); addEventListener("resize", draw);
+function step(now) { if (running) { at = (at + Math.max(0, Math.min(0.1, (now - last) / 1000)) * Number($("#speed").value)) % 19.9; turn += Math.max(0, Math.min(0.1, (now - last) / 1000)) * 16 * Number($("#speed").value); draw(); } last = now; requestAnimationFrame(step); }
+still(); draw(); requestAnimationFrame(step);
+</script>
+<script type="module" src="../portal/nav.js"></script></body>
+</html>

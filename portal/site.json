@@ -1,0 +1,70 @@
+{
+  "title": "Analog C. elegans",
+  "subtitle": "All 302 neurons of C. elegans modelled as an analog electronic circuit",
+  "mode": "static",
+  "landing": "hub",
+  "nav": [
+    "worm",
+    "filters",
+    "microscope",
+    "swim",
+    "pull"
+  ],
+  "items": [
+    {
+      "id": "worm",
+      "title": "3D Worm \u0026 Board",
+      "shortTitle": "Worm",
+      "group": "Live Circuits",
+      "path": "worm/",
+      "description": "Touch the front or tail, shine light, or feed the worm. Flip the board to inspect every electronic part."
+    },
+    {
+      "id": "filters",
+      "title": "Six Camera Filters",
+      "shortTitle": "Filters",
+      "group": "Live Circuits",
+      "path": "filters/",
+      "description": "Watch the same crawling worm through bright-field lamp, muscle calcium, neuron calcium, voltage, gut calcium, and chemical filters."
+    },
+    {
+      "id": "microscope",
+      "title": "Virtual Microscope",
+      "shortTitle": "Microscope",
+      "group": "Benchmarks \u0026 Analysis",
+      "path": "microscope/",
+      "description": "Switch on one head neuron and compare the calcium response matrix and side-view head map against real worms (Randi et al. 2023)."
+    },
+    {
+      "id": "swim",
+      "title": "Swimming vs. Crawling",
+      "shortTitle": "Swim",
+      "group": "Benchmarks \u0026 Analysis",
+      "path": "swim/",
+      "description": "Compare body waves, tempo, and overlays of real worms and ours crawling on agar and swimming in water."
+    },
+    {
+      "id": "pull",
+      "title": "Pull Behind a Real Crawl",
+      "shortTitle": "Pull",
+      "group": "Benchmarks \u0026 Analysis",
+      "path": "pull/",
+      "description": "The driving pull on all 24 body rows needed to repeat recorded worms, compared with what our nerves produce."
+    },
+    {
+      "id": "look",
+      "title": "What do you see?",
+      "shortTitle": "Blind test",
+      "group": "Live Circuits",
+      "path": "look/",
+      "description": "Unlisted neutral viewing page without labels or navigation chrome.",
+      "unlisted": true
+    }
+  ],
+  "links": {
+    "byPage": {},
+    "byReport": {}
+  },
+  "recentReports": [],
+  "reportCount": 0
+}

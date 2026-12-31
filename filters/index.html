@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, noimageindex">
+<title>One worm, six filters</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#08090b; --ink:#e8e6df; --dim:#a3a5a5; --line:#2a2e33; --field:#15181c; --edge:#3a3f46; --gold:#d9b25f; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  body { display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:320px; }
+  h1 { font-size:17px; margin:0 12px 0 0; font-weight:600; } h2 { font-size:16px; margin:0 0 6px; } h3 { font-size:14px; margin:0 0 4px; font-weight:600; }
+  p { margin:0 0 8px; } .dim { color:var(--dim); } .small { font-size:13px; }
+  header, footer { padding:10px 16px; display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; } header { border-bottom:1px solid var(--line); } footer { border-top:1px solid var(--line); }
+  button, select { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--edge); border-radius:4px; padding:6px 11px; } button { cursor:pointer; } button:hover, select:hover { border-color:var(--dim); }
+  .set { display:flex; gap:8px; align-items:center; margin-left:auto; } details { margin:4px 0; } summary { cursor:pointer; color:var(--dim); }
+  .lights { display:flex; flex-wrap:wrap; gap:4px 16px; margin:6px 0; } .lights i { color:var(--dim); }
+  [hidden] { display:none !important; }
+  :focus-visible { outline:2px solid #4aa3ff; outline-offset:2px; }
+  [aria-pressed=true] { background:var(--ink); color:#101214; } kbd { font:12px system-ui; opacity:.65; margin-right:5px; }
+  .pad { border-color:var(--gold); color:var(--gold); user-select:none; touch-action:none; } .pad.on { background:var(--gold); color:#14100a; }
+  main { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); min-height:0; } main.wide { grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); }
+  #dish { position:relative; min-height:0; min-width:0; overflow:hidden; } #dish canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  #tag { position:absolute; left:12px; top:10px; padding:2px 8px; background:#000a; border-radius:3px; font-size:13px; } #message { position:absolute; inset:0; display:grid; place-content:center; padding:20px; background:var(--bg); color:var(--dim); } #message[hidden] { display:none; }
+  aside { border-left:1px solid var(--line); padding:14px 16px; overflow:auto; min-height:0; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; margin:0 0 12px; font-size:13px; } dt { color:var(--dim); } dd { margin:0; }
+  .pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); gap:14px; margin-bottom:10px; } .pair canvas, #gutChart { width:100%; display:block; } canvas.head { aspect-ratio:380/190; } canvas.chart { aspect-ratio:380/330; margin-top:6px; } canvas.trace { aspect-ratio:380/80; margin-top:6px; } #gutChart { aspect-ratio:420/120; margin-bottom:10px; }
+  table { border-collapse:collapse; font-size:13px; margin-bottom:10px; width:100%; } th, td { text-align:left; padding:3px 10px 3px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; } th { color:var(--dim); font-weight:400; }
+  .meter { display:grid; grid-template-columns:90px 1fr 48px; gap:10px; align-items:center; font-size:13px; margin-bottom:6px; font-variant-numeric:tabular-nums; } .meter i { display:block; height:8px; background:var(--field); border-radius:2px; overflow:hidden; } .meter b { display:block; height:100%; width:0; }
+  #back { flex:1 1 160px; min-width:120px; accent-color:var(--ink); } #time { font-variant-numeric:tabular-nums; min-width:290px; } label { display:inline-flex; gap:6px; align-items:center; }
+  #tip { position:fixed; pointer-events:none; background:#0a0a0cee; border:1px solid #444; border-radius:4px; padding:3px 8px; font-size:13px; white-space:pre; z-index:5; } #tip[hidden] { display:none; }
+  .key { display:inline-block; width:120px; height:10px; vertical-align:middle; margin:0 6px; border-radius:2px; }
+  @media (max-width:760px) { body { height:auto; grid-template-rows:auto auto auto; } main, main.wide { grid-template-columns:minmax(0,1fr); } #dish { height:52vh; } aside { border-left:0; border-top:1px solid var(--line); } }
+</style>
+<meta name="referrer" content="no-referrer"><meta name="portal-root" content=".."><meta name="portal-page" content="filters"><link rel="stylesheet" href="../portal/nav.css"></head>
+<body>
+<header><h1>One worm, six filters</h1><div id="filters" role="group" aria-label="Filter" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <div class="set" role="group" aria-label="Units"><span class="dim">Values</span> <button data-units="model" title="Key: u">our units</button> <button data-units="animal" title="Key: u">animal units</button></div></header>
+<main><div id="dish"><canvas id="worm" role="img" aria-label="The crawling worm through the chosen filter"></canvas><div id="tag"></div><div id="message" role="status">Letting the worm crawl for a minute first…</div></div>
+<aside><h2 id="name"></h2><p id="what"></p><div id="more"></div><h3>Values at this moment</h3><table id="rows"></table>
+<details class="small"><summary>All scales between our model and the animal</summary>
+<table><tr><th>quantity</th><th>animal = formula</th><th>trust</th></tr>
+<tr><td>Time</td><td>seconds = 1 × ours</td><td>high</td></tr>
+<tr><td>Length</td><td>mm = 1 × body lengths</td><td>high</td></tr>
+<tr><td>Voltage</td><td>mV = −40 + 100 × V</td><td>low, a guess; 1 V could be 50 to 200 mV</td></tr>
+<tr><td>A change in voltage</td><td>mV = our mV ÷ 10</td><td>low, the same guess</td></tr>
+<tr><td>Capacitance</td><td>pF = nF ÷ 50</td><td>low, estimate</td></tr>
+<tr><td>Resistance</td><td>GΩ = kΩ ÷ 20</td><td>low, estimate</td></tr>
+<tr><td>Current</td><td>pA = µA × 2</td><td>low, estimate</td></tr>
+<tr><td>Touch, food, chemicals, gut contents</td><td>none known</td><td></td></tr></table>
+<p>From specs/scales.md. The scales are for reading only: the worm was not tuned on the voltage scale.</p></details>
+<dl id="facts" style="margin-top:12px"></dl></aside></main>
+<footer>
+  <button id="pause" aria-pressed="false">Pause</button><input id="back" type="range" min="0" max="0" value="0" aria-label="Go back in the last 60 seconds"><span id="time"></span>
+  <button class="pad" data-pad="front">Touch front</button><button class="pad" data-pad="tail">Touch tail</button><button class="pad" data-pad="food" data-toggle aria-pressed="false">Food</button>
+  <label>View <select id="view"><option value="worm">whole worm</option><option value="head">the head</option><option value="plate">whole plate</option></select></label>
+  <label>Plate <select id="plate"></select></label>
+  <label>Speed <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option></select></label>
+  <label>Worm <select id="which"><option value="v9">version 9</option></select></label>
+  <label><input id="noise" type="checkbox"> camera noise</label>
+</footer>
+<div id="tip" hidden></div>
+<script type="module" src="../net/filters-view.js"></script>
+<script type="module" src="../portal/nav.js"></script></body>
+</html>
